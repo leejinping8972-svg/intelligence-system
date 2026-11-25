@@ -32,7 +32,7 @@ export function createUsageLoader<
       callbacks.busy(false);
     },
     async load(
-      request: (refresh: boolean) => Promise<SourceUsagePending | T>,
+      request: (refresh: boolean, signal: AbortSignal) => Promise<SourceUsagePending | T>,
       refresh = false,
     ) {
       const current = ++revision;
@@ -43,7 +43,7 @@ export function createUsageLoader<
       callbacks.error('');
       try {
         for (;;) {
-          const result = await request(refresh);
+          const result = await request(refresh, signal);
           if (current !== revision || signal.aborted) return false;
           if (!('loading' in result)) {
             await callbacks.apply(result);

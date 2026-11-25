@@ -260,6 +260,7 @@ export interface Product {
   sourcePlatform?: string;
   sourceCategories?: string[];
   linkedSite?: { id: string; brand: string; domain: string; market: string } | null;
+  linkedKeywords?: Array<{ id: string; term: string; termZh?: string; market: string }>;
   sourceProductId?: string;
   asin?: string;
   sellerName?: string;

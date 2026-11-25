@@ -37,7 +37,8 @@ describe('usage snapshots remain visible while the latest query finishes', () =>
     expect(busy).toHaveBeenLastCalledWith(true);
     await vi.advanceTimersByTimeAsync(2000);
     expect(await pending).toBe(true);
-    expect(request.mock.calls).toEqual([[true], [false]]);
+    expect(request.mock.calls.map(([refresh]) => refresh)).toEqual([true, false]);
+    expect(request.mock.calls[0]![1]).toBe(loader.signal);
     expect(apply).toHaveBeenLastCalledWith({ total: 19 });
     expect(busy).toHaveBeenLastCalledWith(false);
   });
@@ -62,7 +63,9 @@ describe('usage snapshots remain visible while the latest query finishes', () =>
     const { loader, apply } = setup();
     const first = deferred<Snapshot>();
     const old = loader.load(() => first.promise);
+    const oldSignal = loader.signal;
     await loader.load(async () => ({ total: 2 }));
+    expect(oldSignal?.aborted).toBe(true);
     first.resolve({ total: 99 });
     expect(await old).toBe(false);
     expect(apply).toHaveBeenCalledTimes(1);

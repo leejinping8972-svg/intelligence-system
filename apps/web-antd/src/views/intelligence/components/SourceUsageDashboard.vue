@@ -54,6 +54,9 @@ const query = ref('');
 const dateRange = ref<[string, string]>();
 const undated = ref(false);
 const page = ref(1);
+const requestedKey = ref('');
+const displayedKey = ref('');
+const detailsCurrent = computed(() => requestedKey.value === displayedKey.value);
 const selected = ref<UsageSource>();
 const manualRemaining = ref<number>();
 const manualTotal = ref<number>();
@@ -93,6 +96,7 @@ const totals = computed(() => [
 const loader = createUsageLoader<SourceUsageSnapshot>({
   apply: async (result) => {
     data.value = result;
+    displayedKey.value = requestedKey.value;
     if (selected.value) selected.value = result.sources.find((s) => s.id === selected.value?.id);
     await draw();
   },
@@ -110,8 +114,9 @@ async function load(refresh = false) {
     undated: undated.value,
     ...(dateRange.value ? { start: dateRange.value[0], end: dateRange.value[1] } : {}),
   };
-  return loader.load((force) => adminRequest<SourceUsagePending | SourceUsageSnapshot>(
-    'server_source_usage', { ...filters, refresh: force },
+  requestedKey.value = JSON.stringify(filters);
+  return loader.load((force, signal) => adminRequest<SourceUsagePending | SourceUsageSnapshot>(
+    'server_source_usage', { ...filters, refresh: force }, 30_000, signal,
   ), refresh);
 }
 async function draw() {
@@ -152,6 +157,7 @@ async function draw() {
 }
 async function applyFilters() {
   page.value = 1;
+  await nextTick();
   await load();
 }
 function openSource(source: UsageSource) {
@@ -412,7 +418,8 @@ onMounted(() => { void load(); });
       <div v-if="data" class="source-detail" id="source-usage-details">
         <div class="source-heading">
           <h2>消耗明细</h2>
-          <span>{{ data?.total || 0 }} 条记录</span>
+          <span v-if="detailsCurrent">{{ data?.total || 0 }} 条记录</span>
+          <span v-else>{{ busy ? '正在应用筛选…' : '筛选结果未获取' }}</span>
         </div>
         <div class="source-filters">
           <Select
@@ -439,6 +446,7 @@ onMounted(() => { void load(); });
           />
           <DatePicker.RangePicker
             v-model:value="dateRange"
+            aria-label="消耗日期范围"
             value-format="YYYY-MM-DD"
             :disabled="undated"
             @change="applyFilters"
@@ -468,8 +476,18 @@ onMounted(() => { void load(); });
 历史未定日期
 </Checkbox>
         </div>
+        <Alert
+          v-if="!detailsCurrent && error"
+          type="error"
+          message="当前筛选未完成，请重试"
+          :description="error"
+          show-icon
+        >
+          <template #action><Button size="small" @click="load()">重试筛选</Button></template>
+        </Alert>
         <p class="source-coverage">{{ data?.coverage }}</p>
-        <div class="source-table-scroll" :aria-busy="busy">
+        <Skeleton v-if="!detailsCurrent && busy" active :paragraph="{ rows: 4 }" />
+        <div v-if="detailsCurrent" class="source-table-scroll" :aria-busy="busy">
           <table class="source-table">
             <thead>
               <tr>
@@ -532,6 +550,7 @@ onMounted(() => { void load(); });
           />
         </div>
         <Pagination
+          v-if="detailsCurrent"
           v-model:current="page"
           :total="data?.total || 0"
           :page-size="25"
