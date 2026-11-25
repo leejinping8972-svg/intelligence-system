@@ -1,36 +1,43 @@
 {
-  "title": "独立站监控翻译失败兜底，避免阻断采集保存",
-  "sourceSha": "259fcdf30460f50144e95f8e20a033814669af03",
+  "title": "修复资源消耗筛选旧明细误显示与商品关联关键词名称",
+  "sourceSha": "ba17e00b66115c5ea71415c557344f9dfdca9305",
   "featureShas": [
-    "259fcdf30460f50144e95f8e20a033814669af03"
+    "ba17e00b66115c5ea71415c557344f9dfdca9305"
   ],
   "files": [
-    "server/MONITOR-TRANSLATION.md",
-    "server/collection-translation.mjs",
-    "server/competitor-monitor-store.mjs",
-    "server/machine-translation.mjs",
-    "server/monitor-translation.integration.test.mjs",
-    "server/monitor-translation.mjs",
-    "server/monitor-translation.test.mjs"
+    "apps/web-antd/src/views/intelligence/__tests__/source-usage-load.test.ts",
+    "apps/web-antd/src/views/intelligence/components/ProductKeywordLinks.vue",
+    "apps/web-antd/src/views/intelligence/components/RequestLogDashboard.vue",
+    "apps/web-antd/src/views/intelligence/components/SourceUsageDashboard.vue",
+    "apps/web-antd/src/views/intelligence/data.ts",
+    "apps/web-antd/src/views/intelligence/products.vue",
+    "apps/web-antd/src/views/intelligence/source-usage-load.ts",
+    "server/SOURCE-USAGE.md",
+    "server/product-keyword-links.mjs",
+    "server/product-keyword-links.test.mjs",
+    "server/workspace-reads.mjs",
+    "server/workspace-reads.test.mjs",
+    "tests/product-keyword-links.test.ts",
+    "tests/source-usage-filters.test.ts"
   ],
   "changes": [
-    "独立站观察及衍生关键词保存改用可降级翻译；复用有效AI/人工译文，失败文本使用独立机翻兜底",
-    "模型与机翻均失败时保留原文和警告，继续观察保存及完整扫描基线，不重放未知模型请求",
-    "机翻独立缓存、在途去重、限长批次、超时和冷却；官网错误和覆盖不足仍保留原失败状态"
+    "新来源/日期/状态筛选加载或失败时隐藏不匹配旧明细，显示筛选状态与就地重试；取消过期网络请求",
+    "商品列表及卡片按当前页引用ID读取关联关键词名称，中文优先、列内显示并保留跳转，解除全局筛选选项数量上限对名称显示的影响"
   ],
   "verification": {
     "status": "skipped-by-user",
     "ci": "not-awaited",
-    "note": "发布重复测试/类型/lint/回归/界面验收/验证构建/CI等待按用户策略跳过；同候选正式配置部署产物只生成一次",
+    "note": "发布重复测试/类型/lint/回归/验证构建/界面验收及CI等待按用户策略跳过；同候选正式前端/API产物各生成一次",
     "development": {
-      "testsPassed": 89,
-      "testsFailed": 0,
-      "newModuleLint": "passed",
-      "existingFilesNewDiagnostics": 0,
-      "syntax": "passed",
-      "serverBundle": "passed",
-      "paidCalls": 0,
-      "evidence": "_worktrees/site-monitor-translation-fallback/.artifacts/delivery.json"
+      "frontendTests": "10/10",
+      "backendTests": "7/7 Node/PGlite including workspace reads",
+      "webTypecheck": "passed",
+      "frontendBuild": "passed",
+      "apiBundle": "passed",
+      "newFilesCoreLint": "passed",
+      "configuredProjectLint": "blocked by missing eslint-comments plugin",
+      "productionBrowserAcceptance": "not completed because tool URL verification was unavailable",
+      "evidence": "_worktrees/usage-filter-product-keywords-20261125/.artifacts/delivery.json"
     }
   },
   "database": {
@@ -43,11 +50,11 @@
   "readModel": {
     "globalVersionUnchanged": true,
     "keywordScoreVersion": "product-research-v4.2-comparison",
-    "effect": "No projection or scoring change; no manual refresh"
+    "effect": "Current-page relation labels only; no projection rebuild, migration or business record changes"
   },
   "paidCallsForRelease": 0,
   "operator": "Codex",
-  "id": "20261120033308-ada559e7",
-  "builtAt": "2026-11-20T03:33:08.028Z",
-  "sourceDigest": "ada559e7c0b77e90db4efee007778a880f46e6fe0d848736cf5dfd97d0038833"
+  "id": "20261125043840-b8e59ddd",
+  "builtAt": "2026-11-25T04:38:40.181Z",
+  "sourceDigest": "b8e59ddd98fd56aca05622f63580e00f5289c86575e30e8f697a0124b5ef8c3b"
 }
