@@ -37,6 +37,7 @@ function keywordDifficultySql(sql) {
 }
 import { productChineseName } from './product-names.mjs';
 import { productAsin } from './product-asin.mjs';
+import { withProductKeywordLinks } from './product-keyword-links.mjs';
 import { productSellerDetails, productSellerId, productSellerName } from './product-seller.mjs';
 import { productListingDate, validateListingRange } from './product-listing.mjs';
 import { compareProductValues, productSortKeys, productSortValue } from './product-list-sort.mjs';
@@ -352,6 +353,7 @@ export function createWorkspaceReads({
       records=records.map(record=>batchRecord(collection,record,settings?.aliases));
     }
     if (collection === 'products') {
+      records = await withProductKeywordLinks(records, pool, sql);
       const ids = [...new Set(records.map((record) => record.siteId).filter(Boolean))];
       const fields = ['id', 'brand', 'domain', 'market'];
       const columns = fields.map((key) => sql(`value->>'${key}'`, `JSON_UNQUOTE(JSON_EXTRACT(value,'$.${key}'))`) + ` AS ${key}`).join(',');

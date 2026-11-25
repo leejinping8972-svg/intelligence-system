@@ -217,6 +217,8 @@ async function exerciseReadModel(
   assert.equal(firstProducts.rows[0].linkedSite.domain, 'synthetic.example');
   assert.equal(firstProducts.rows[0].linkedSite.brand, 'Test brand');
   assert.deepEqual(Object.keys(firstProducts.rows[0].linkedSite).sort(), ['brand', 'domain', 'id', 'market']);
+  const linkedProduct = await reads.list({ collection: 'products', keywordId: 'k0', market: 'US', pageSize: 1 });
+  assert.deepEqual(linkedProduct.rows[0].linkedKeywords, [{ id: 'k0', term: 'magnesium gummies 0', termZh: '镁软糖', market: 'US' }]);
   const dates = Array.from({ length: 365 }, (_, i) => ({ date: new Date(Date.parse('2026-10-26T00:00:00Z') - (365 - i) * 86400000).toISOString().slice(0, 10), value: 50 }));
   assert.equal((await reads.list({ collection: 'ads', linkedProduct: 'p1', linkedSite: 's1' })).total, 2);
   assert.equal((await reads.list({ collection: 'ads', linkedProduct: 'p1', linkedSite: 'missing' })).total, 0);

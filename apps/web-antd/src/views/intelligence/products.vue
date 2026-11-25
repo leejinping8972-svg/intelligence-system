@@ -44,6 +44,7 @@ import ProductText from './components/ProductText.vue';
 import ProductDrawer from './components/ProductDrawer.vue';
 import ProductKeywordsButton from './components/ProductKeywordsButton.vue';
 import ProductKeywordStatus from './components/ProductKeywordStatus.vue';
+import ProductKeywordLinks from './components/ProductKeywordLinks.vue';
 import ProductResourceEvidence from './components/ProductResourceEvidence.vue';
 import SelectionBar from './components/SelectionBar.vue';
 import SourceFieldsButton from './components/SourceFieldsButton.vue';
@@ -817,14 +818,7 @@ weekly.onEntry(resetSummaryFilters);
           <ProductMerchant :product="product" />
           <div class="hci-subtle">
             关联关键词：
-            <Button
-              v-for="id in product.keywordIds || []"
-              :key="id"
-              type="link"
-              size="small"
-              @click="router.push({ path: '/research', query: { keywordId: id } })"
-            >{{ keywordLabel(id) }}</Button>
-            <span v-if="!product.keywordIds?.length">未关联</span>
+            <ProductKeywordLinks :product="product" :options="keywordOptions" />
             <ProductKeywordStatus :product="product" />
           </div>
           <ProductText :text="`${product.size} · ${product.form}`" :translated="product.sizeZh || product.formZh ? `${product.sizeZh || product.size} · ${product.formZh || product.form}` : ''" />
@@ -970,16 +964,7 @@ weekly.onEntry(resetSummaryFilters);
           <CollectionTime :at="productCollectedAt(record)" />
         </template>
         <template v-else-if="column.key === 'keywords'">
-          <Button
-            v-for="id in record.keywordIds || []"
-            :key="id"
-            type="link"
-            size="small"
-            @click="router.push({ path: '/research', query: { keywordId: id } })"
-          >
-            {{ keywordLabel(id) }}
-          </Button>
-          <span v-if="!record.keywordIds?.length" class="hci-subtle">未关联</span>
+          <ProductKeywordLinks :product="record as Product" :options="keywordOptions" />
           <ProductKeywordStatus :product="record as Product" />
         </template>
         <template v-else-if="column.key === 'decisions'">

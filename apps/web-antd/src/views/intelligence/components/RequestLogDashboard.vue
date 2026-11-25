@@ -58,8 +58,8 @@ async function load(refresh = false) {
     days: days.value, sourceId: sourceId.value.trim(), status: status.value,
     query: query.value.trim(), host: host.value.trim(), page: page.value, pageSize: 50,
   };
-  return loader.load((force) => adminRequest<SourceUsagePending | RequestLogSnapshot>(
-    'server_source_request_log', { ...filters, refresh: force },
+  return loader.load((force, signal) => adminRequest<SourceUsagePending | RequestLogSnapshot>(
+    'server_source_request_log', { ...filters, refresh: force }, 30_000, signal,
   ), refresh);
 }
 async function applyFilters() {

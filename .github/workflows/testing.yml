@@ -62,6 +62,10 @@ jobs:
         run: |
           node --test server/source-usage.test.mjs server/source-usage-reader.test.mjs server/source-usage-snapshot.test.mjs server/usage-summary.test.mjs server/request-log.test.mjs server/semrush-quota.test.mjs
           pnpm exec vitest run tests/semrush-quota.test.ts
+      - name: Usage filters and page keyword labels (synthetic data)
+        run: |
+          node --test server/product-keyword-links.test.mjs
+          pnpm exec vitest run tests/source-usage-filters.test.ts tests/product-keyword-links.test.ts apps/web-antd/src/views/intelligence/__tests__/source-usage-load.test.ts
       - name: Product and existing collection tests (mocked providers)
         run: |
           node --test server/public-content-ai-runner.test.mjs server/public-content-capacity.test.mjs
