@@ -17,6 +17,7 @@ const config = ref({
 });
 const error = ref('');
 const busy = ref(false);
+const runNotice = ref('');
 const router = useRouter();
 const editable = computed(() => serverMode && session.user?.role === 'admin');
 async function load() {
@@ -55,12 +56,28 @@ async function save() {
   }
 }
 async function run() {
+  if (busy.value) return;
   busy.value = true;
+  error.value = '';
+  runNotice.value = '';
+  const current = market.value;
   try {
-    const result = await cloudRequest<{ jobId: string }>(
+    const result = await cloudRequest<{ jobId: string; created?: boolean; status?: string; day?: string; replacesJobId?: string }>(
       'server_product_watch_run',
-      { market: market.value },
+      { market: current },
     );
+    const status = ({ queued: '排队中', running: '执行中', completed: '已完成', partial: '部分完成', failed: '失败', cancelled: '已取消' } as Record<string, string>)[result.status || ''] || '已提交';
+    const notice = result.created === false
+      ? `今日任务已存在（${status}），已打开原任务。`
+      : result.replacesJobId
+        ? '原今日任务已取消，已创建新一轮商品监控。'
+        : '今日商品监控任务已创建。';
+    if (current === market.value) {
+      config.value.lastJobId = result.jobId;
+      runNotice.value = notice;
+    }
+    message.success(notice);
+    emit('saved');
     await router.push({
       path: '/monitor',
       query: { tab: 'tasks', job: result.jobId },
@@ -115,9 +132,10 @@ defineExpose({ refresh: load });
         >最近任务</Button
       >
     </Form>
+    <Alert v-if="runNotice" :message="runNotice" type="info" show-icon />
     <p class="hci-subtle">
-      默认01:00，可调整。每商品每日最多查询一次详情；Amazon额外查询一次每日销量。重复提交返回同一天任务，未知请求不会自动重放。趋势在商品详情的“持续观察趋势”查看。
-      历史月销量与月销售额默认随每轮商品监控同步刷新，无需单独开启；新品池内Amazon商品每轮各查询一次，消耗Sorftime额度。现有监控从下一轮新建任务生效；已创建的任务保留原查询计划，当天重复执行不追加查询，打开详情仅查看已保存数据。
+      默认01:00，可调整。每轮查询一次商品详情；Amazon额外查询一次每日销量。今日任务已存在时打开原任务；已取消且没有结果待确认请求时，手动运行会创建新一轮，并再次消耗Sorftime额度。未知请求不会自动重放。趋势在商品详情的“持续观察趋势”查看。
+      历史月销量与月销售额默认随每轮商品监控同步刷新，无需单独开启；新品池内Amazon商品每轮各查询一次，消耗Sorftime额度。现有监控从下一轮新建任务生效；已创建的任务保留原查询计划，复用今日任务不追加查询，打开详情仅查看已保存数据。
     </p>
   </section>
 </template>

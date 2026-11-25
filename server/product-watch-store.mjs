@@ -28,14 +28,38 @@ const read = async (name, c = pool) =>
     .rows[0]?.value;
 const idValid = (id) =>
   typeof id === 'string' && /^[a-z\d._-]{1,160}$/i.test(id);
-async function submit(config, day, c) {
-  const requestId = stableId(`product-watch:${config.market}:${day}`);
-  const old = (
+async function submit(config, day, c, replaceCancelled = false) {
+  const dailyKey = `product-watch:${config.market}:${day}`;
+  let requestId = stableId(dailyKey);
+  let old = (
     await c.query('SELECT * FROM research_jobs WHERE request_id=$1', [
       requestId,
     ])
   ).rows[0];
-  if (old) return old;
+  let replacesJobId;
+  const visited = new Set();
+  while (old && (old.cancelled || old.status === 'cancelled')) {
+    if (visited.has(old.id)) throw new Error('今日监控任务链异常，请刷新任务状态');
+    visited.add(old.id);
+    const pending = replaceCancelled && (
+      await c.query(
+        "SELECT step FROM research_requests WHERE job_id=$1 AND status='started' LIMIT 1",
+        [old.id],
+      )
+    ).rows[0];
+    if (pending) throw new Error('已取消任务仍有请求结果待确认，暂不能创建新一轮，请稍后查看任务状态');
+    // A deterministic successor also handles a lost response/config write.
+    // Never reset the cancelled task or reuse its request journal.
+    const nextRequestId = stableId(`${dailyKey}:replacement:${old.id}`);
+    const next = (
+      await c.query('SELECT * FROM research_jobs WHERE request_id=$1', [nextRequestId])
+    ).rows[0];
+    if (!next && !replaceCancelled) return { ...old, created: false };
+    replacesJobId = old.id;
+    requestId = nextRequestId;
+    old = next;
+  }
+  if (old) return { ...old, created: false };
   const active = (
     await c.query(
       "SELECT input FROM research_jobs WHERE status IN ('queued','running') AND cancelled=false",
@@ -53,6 +77,7 @@ async function submit(config, day, c) {
     day,
     monthlyHistory: true,
     monthlyHistoryCadence: 'watch',
+    ...(replacesJobId ? { replacesJobId } : {}),
   };
   const checkpoint = {
     submittedAt: new Date().toISOString(),
@@ -68,7 +93,7 @@ async function submit(config, day, c) {
     'INSERT INTO research_jobs(id,request_id,input,checkpoint) VALUES($1,$2,$3,$4)',
     [id, requestId, input, checkpoint],
   );
-  return { id, input, checkpoint };
+  return { id, input, checkpoint, status: 'queued', cancelled: false, created: true };
 }
 export async function productWatchAction(input, user) {
   if (input.action === 'server_product_watch_history') {
@@ -109,7 +134,8 @@ export async function productWatchAction(input, user) {
     }
     if (input.action === 'server_product_watch_run') {
       const config = (await read(key, c)) || watchDefaults(input.market);
-      const job = await submit(config, discoveryDay(Date.now()), c);
+      const day = discoveryDay(Date.now());
+      const job = await submit(config, day, c, true);
       await putDocument(
         'workspace_documents',
         key,
@@ -117,7 +143,7 @@ export async function productWatchAction(input, user) {
         false,
         c,
       );
-      return { jobId: job.id };
+      return { jobId: job.id, created: job.created, status: job.cancelled ? 'cancelled' : job.status, day, replacesJobId: job.input.replacesJobId };
     }
     throw new Error('不支持的商品持续监控操作');
   } finally {
