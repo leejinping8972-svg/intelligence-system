@@ -28,8 +28,55 @@ const read = async (name, c = pool) =>
     .rows[0]?.value;
 const idValid = (id) =>
   typeof id === 'string' && /^[a-z\d._-]{1,160}$/i.test(id);
+const scheduleKey = (config, day) =>
+  `product-watch:${config.market}:${day}${config.scheduleRevision ? `:schedule:${config.scheduleRevision}` : ''}`;
+const blocked = (message) =>
+  Object.assign(new Error(message), { code: 'PRODUCT_WATCH_BLOCKED' });
+
+// Legacy saves did not version schedules. Recover only a cancelled old slot
+// whose replacement time was saved before it became due on the same day.
+async function resolveSchedule(config, day, c) {
+  if (
+    config.scheduleRevision ||
+    !config.enabled ||
+    config.lastScheduledDay !== day ||
+    !config.lastJobId
+  )
+    return config;
+  const changedAt = config.scheduleChangedAt || config.updatedAt;
+  const changed = Date.parse(changedAt);
+  const due = Date.parse(`${day}T${config.time}:00+08:00`);
+  if (
+    !Number.isFinite(changed) ||
+    discoveryDay(changed) !== day ||
+    changed > due
+  )
+    return config;
+  const old = (
+    await c.query('SELECT * FROM research_jobs WHERE request_id=$1', [
+      stableId(scheduleKey(config, day)),
+    ])
+  ).rows[0];
+  if (
+    !old ||
+    old.id !== config.lastJobId ||
+    !(old.cancelled || old.status === 'cancelled') ||
+    old.input.kind !== 'product_watch' ||
+    old.input.market !== config.market ||
+    old.input.day !== day ||
+    !(Date.parse(old.checkpoint.submittedAt) < changed)
+  )
+    return config;
+  return {
+    ...config,
+    scheduleRevision: stableId(
+      `product-watch:legacy-schedule:${config.market}:${day}:${config.time}:${changedAt}`,
+    ),
+    scheduleChangedAt: changedAt,
+  };
+}
 async function submit(config, day, c, replaceCancelled = false) {
-  const dailyKey = `product-watch:${config.market}:${day}`;
+  const dailyKey = scheduleKey(config, day);
   let requestId = stableId(dailyKey);
   let old = (
     await c.query('SELECT * FROM research_jobs WHERE request_id=$1', [
@@ -39,20 +86,28 @@ async function submit(config, day, c, replaceCancelled = false) {
   let replacesJobId;
   const visited = new Set();
   while (old && (old.cancelled || old.status === 'cancelled')) {
-    if (visited.has(old.id)) throw new Error('今日监控任务链异常，请刷新任务状态');
+    if (visited.has(old.id))
+      throw new Error('今日监控任务链异常，请刷新任务状态');
     visited.add(old.id);
-    const pending = replaceCancelled && (
-      await c.query(
-        "SELECT step FROM research_requests WHERE job_id=$1 AND status='started' LIMIT 1",
-        [old.id],
-      )
-    ).rows[0];
-    if (pending) throw new Error('已取消任务仍有请求结果待确认，暂不能创建新一轮，请稍后查看任务状态');
+    const pending =
+      replaceCancelled &&
+      (
+        await c.query(
+          "SELECT step FROM research_requests WHERE job_id=$1 AND status='started' LIMIT 1",
+          [old.id],
+        )
+      ).rows[0];
+    if (pending)
+      throw blocked(
+        '已取消任务仍有请求结果待确认，暂不能创建新一轮，请稍后查看任务状态',
+      );
     // A deterministic successor also handles a lost response/config write.
     // Never reset the cancelled task or reuse its request journal.
     const nextRequestId = stableId(`${dailyKey}:replacement:${old.id}`);
     const next = (
-      await c.query('SELECT * FROM research_jobs WHERE request_id=$1', [nextRequestId])
+      await c.query('SELECT * FROM research_jobs WHERE request_id=$1', [
+        nextRequestId,
+      ])
     ).rows[0];
     if (!next && !replaceCancelled) return { ...old, created: false };
     replacesJobId = old.id;
@@ -62,12 +117,25 @@ async function submit(config, day, c, replaceCancelled = false) {
   if (old) return { ...old, created: false };
   const active = (
     await c.query(
-      "SELECT input FROM research_jobs WHERE status IN ('queued','running') AND cancelled=false",
+      sql(
+        "SELECT id FROM research_jobs WHERE status IN ('queued','running') AND cancelled=false AND input->>'kind'='product_watch' AND input->>'market'=$1 LIMIT 1",
+        "SELECT id FROM research_jobs WHERE status IN ('queued','running') AND cancelled=false AND JSON_UNQUOTE(JSON_EXTRACT(input,'$.kind'))='product_watch' AND JSON_UNQUOTE(JSON_EXTRACT(input,'$.market'))=$1 LIMIT 1",
+      ),
+      [config.market],
     )
-  ).rows.some(
-    (r) => r.input.kind === 'product_watch' && r.input.market === config.market,
-  );
-  if (active) throw new Error('上一轮商品持续监控尚未完成，未创建重叠任务');
+  ).rows[0];
+  if (active) throw blocked('上一轮商品持续监控尚未完成，未创建重叠任务');
+  const pending = (
+    await c.query(
+      sql(
+        "SELECT r.step FROM research_requests r JOIN research_jobs j ON j.id=r.job_id WHERE r.status='started' AND j.input->>'kind'='product_watch' AND j.input->>'market'=$1 LIMIT 1",
+        "SELECT r.step FROM research_requests r JOIN research_jobs j ON j.id=r.job_id WHERE r.status='started' AND JSON_UNQUOTE(JSON_EXTRACT(j.input,'$.kind'))='product_watch' AND JSON_UNQUOTE(JSON_EXTRACT(j.input,'$.market'))=$1 LIMIT 1",
+      ),
+      [config.market],
+    )
+  ).rows[0];
+  if (pending)
+    throw blocked('本市场旧监控仍有请求结果待确认，暂不能创建新一轮');
   const id = randomUUID();
   const input = {
     kind: 'product_watch',
@@ -75,12 +143,16 @@ async function submit(config, day, c, replaceCancelled = false) {
     markets: [config.market],
     seeds: [],
     day,
+    ...(config.scheduleRevision
+      ? { scheduleRevision: config.scheduleRevision }
+      : {}),
+    scheduleTime: config.time,
     monthlyHistory: true,
     monthlyHistoryCadence: 'watch',
     ...(replacesJobId ? { replacesJobId } : {}),
   };
   const checkpoint = {
-    submittedAt: new Date().toISOString(),
+    submittedAt: new Date(Date.now()).toISOString(),
     cursor: '',
     pending: [],
     index: 0,
@@ -93,7 +165,14 @@ async function submit(config, day, c, replaceCancelled = false) {
     'INSERT INTO research_jobs(id,request_id,input,checkpoint) VALUES($1,$2,$3,$4)',
     [id, requestId, input, checkpoint],
   );
-  return { id, input, checkpoint, status: 'queued', cancelled: false, created: true };
+  return {
+    id,
+    input,
+    checkpoint,
+    status: 'queued',
+    cancelled: false,
+    created: true,
+  };
 }
 export async function productWatchAction(input, user) {
   if (input.action === 'server_product_watch_history') {
@@ -124,26 +203,59 @@ export async function productWatchAction(input, user) {
     held = await lock(c, 'monitor-config');
     if (!held) throw new Error('监控配置正在保存，请稍后重试');
     if (input.action === 'server_product_watch_save') {
+      const previous = await read(key, c);
+      const next = watchConfig(input);
+      const changed =
+        !previous ||
+        previous.enabled !== next.enabled ||
+        previous.time !== next.time;
+      const at = new Date(Date.now()).toISOString();
       const config = {
-        ...(await read(key, c)),
-        ...watchConfig(input),
-        updatedAt: new Date().toISOString(),
+        ...previous,
+        ...next,
+        ...(changed
+          ? {
+              scheduleRevision: randomUUID(),
+              scheduleError: '',
+              scheduleErrorAt: null,
+            }
+          : {}),
+        // A no-op legacy save must not look like a newly configured slot.
+        scheduleChangedAt: changed
+          ? at
+          : previous.scheduleChangedAt || previous.updatedAt || at,
+        updatedAt: at,
       };
       await putDocument('workspace_documents', key, config, false, c);
       return { config };
     }
     if (input.action === 'server_product_watch_run') {
-      const config = (await read(key, c)) || watchDefaults(input.market);
       const day = discoveryDay(Date.now());
+      const config = await resolveSchedule(
+        (await read(key, c)) || watchDefaults(input.market),
+        day,
+        c,
+      );
       const job = await submit(config, day, c, true);
       await putDocument(
         'workspace_documents',
         key,
-        { ...config, lastJobId: job.id },
+        {
+          ...config,
+          lastJobId: job.id,
+          scheduleError: '',
+          scheduleErrorAt: null,
+        },
         false,
         c,
       );
-      return { jobId: job.id, created: job.created, status: job.cancelled ? 'cancelled' : job.status, day, replacesJobId: job.input.replacesJobId };
+      return {
+        jobId: job.id,
+        created: job.created,
+        status: job.cancelled ? 'cancelled' : job.status,
+        day,
+        replacesJobId: job.input.replacesJobId,
+      };
     }
     throw new Error('不支持的商品持续监控操作');
   } finally {
@@ -160,23 +272,48 @@ export async function tickProductWatch(now = Date.now()) {
     if (!held) return;
     for (const market of ['US', 'MX', 'VN']) {
       const key = `product-watch:config:${market}`;
-      const config = await read(key, c);
-      if (!config) continue;
-      const day = scheduleSlot(config, now);
-      if (!day || config.lastScheduledDay === day) continue;
-      const active = (
-        await c.query(
-          "SELECT input FROM research_jobs WHERE status IN ('queued','running') AND cancelled=false",
-        )
-      ).rows.some(
-        (r) => r.input.kind === 'product_watch' && r.input.market === market,
-      );
-      if (active) continue;
-      const job = await submit(config, day, c);
+      const stored = await read(key, c);
+      if (!stored) continue;
+      const day = scheduleSlot(stored, now);
+      if (!day) continue;
+      const config = await resolveSchedule(stored, day, c);
+      const slot = scheduleKey(config, day);
+      if (
+        config.lastScheduleKey === slot ||
+        (!config.scheduleRevision && config.lastScheduledDay === day)
+      )
+        continue;
+      let job;
+      try {
+        job = await submit(config, day, c);
+      } catch (error) {
+        if (error.code !== 'PRODUCT_WATCH_BLOCKED') throw error;
+        // Keep this slot due and let other markets proceed independently.
+        if (config.scheduleError !== error.message)
+          await putDocument(
+            'workspace_documents',
+            key,
+            {
+              ...config,
+              scheduleError: error.message,
+              scheduleErrorAt: new Date(now).toISOString(),
+            },
+            false,
+            c,
+          );
+        continue;
+      }
       await putDocument(
         'workspace_documents',
         key,
-        { ...config, lastScheduledDay: day, lastJobId: job.id },
+        {
+          ...config,
+          lastScheduledDay: day,
+          lastScheduleKey: slot,
+          lastJobId: job.id,
+          scheduleError: '',
+          scheduleErrorAt: null,
+        },
         false,
         c,
       );
@@ -247,7 +384,10 @@ export async function runProductWatch(job, overrides = {}) {
   const observationKey = `product-watch:observation:${stableId(id)}:${job.input.day}`;
   try {
     const stored = await io.read(observationKey);
-    if (stored) {
+    // A fresh task may retry a failed observation, including legacy records
+    // without a job ID. Replaying this same task still uses its saved result.
+    const retryFailed = stored?.status === 'failed' && stored.jobId !== job.id;
+    if (stored && !retryFailed) {
       if (stored.status === 'failed')
         cp.failures.push(`${id}：${stored.reason}`);
       if (stored.status === 'completed') {
@@ -369,13 +509,19 @@ export async function runProductWatch(job, overrides = {}) {
         job.input.day,
         daily,
       );
+      value.jobId = job.id;
       value.monthlyTrends = monthlyTrends;
       if (dailyError) {
         value.dailyError = dailyError;
         cp.failures.push(`${id}：每日销量 ${dailyError}`);
       }
       await io.upsertProduct(result.product);
-      await io.putDocument('workspace_documents', observationKey, value, true);
+      await io.putDocument(
+        'workspace_documents',
+        observationKey,
+        value,
+        !retryFailed,
+      );
       await io.putDocument(
         'workspace_documents',
         `product-watch:latest:${id}`,
@@ -387,11 +533,19 @@ export async function runProductWatch(job, overrides = {}) {
   } catch (error) {
     const reason = String(error.message).slice(0, 500);
     cp.failures.push(`${id}：${reason}`);
+    const stored = await io.read(observationKey);
     await io.putDocument(
       'workspace_documents',
       observationKey,
-      { productId: id, day: job.input.day, at, status: 'failed', reason },
-      true,
+      {
+        productId: id,
+        jobId: job.id,
+        day: job.input.day,
+        at,
+        status: 'failed',
+        reason,
+      },
+      stored?.status !== 'failed',
     );
   }
   cp.pending.shift();

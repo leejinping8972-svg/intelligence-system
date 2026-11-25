@@ -66,9 +66,9 @@ jobs:
         run: |
           node --test server/product-keyword-links.test.mjs
           pnpm exec vitest run tests/source-usage-filters.test.ts tests/product-keyword-links.test.ts apps/web-antd/src/views/intelligence/__tests__/source-usage-load.test.ts
-      - name: Cancelled daily product watch manual replacement (synthetic data)
+      - name: Product watch scheduling and cancelled manual replacement (synthetic data)
         run: |
-          node --test server/product-watch-cancelled-run.test.mjs server/product-watch-defaults.test.mjs server/product-watch.integration.test.mjs
+          node --test --test-concurrency=1 server/product-watch-cancelled-run.test.mjs server/product-watch-schedule.test.mjs server/product-watch-defaults.test.mjs server/product-watch.integration.test.mjs
           pnpm exec vitest run tests/product-watch-run.test.ts
       - name: Product and existing collection tests (mocked providers)
         run: |
