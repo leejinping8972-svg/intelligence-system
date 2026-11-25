@@ -1,43 +1,42 @@
 {
-  "title": "修复资源消耗筛选旧明细误显示与商品关联关键词名称",
-  "sourceSha": "ba17e00b66115c5ea71415c557344f9dfdca9305",
+  "title": "修复商品监控修改定时时间后不调度与取消任务不能手动重建",
+  "sourceSha": "7eea3c7a8e8b6aaea550f719ab7d0196e5b920eb",
   "featureShas": [
-    "ba17e00b66115c5ea71415c557344f9dfdca9305"
+    "c450d8fbadc615b619044a6fd3e18ac75e60b2f9",
+    "7eea3c7a8e8b6aaea550f719ab7d0196e5b920eb"
   ],
   "files": [
-    "apps/web-antd/src/views/intelligence/__tests__/source-usage-load.test.ts",
-    "apps/web-antd/src/views/intelligence/components/ProductKeywordLinks.vue",
-    "apps/web-antd/src/views/intelligence/components/RequestLogDashboard.vue",
-    "apps/web-antd/src/views/intelligence/components/SourceUsageDashboard.vue",
-    "apps/web-antd/src/views/intelligence/data.ts",
-    "apps/web-antd/src/views/intelligence/products.vue",
-    "apps/web-antd/src/views/intelligence/source-usage-load.ts",
-    "server/SOURCE-USAGE.md",
-    "server/product-keyword-links.mjs",
-    "server/product-keyword-links.test.mjs",
-    "server/workspace-reads.mjs",
-    "server/workspace-reads.test.mjs",
-    "tests/product-keyword-links.test.ts",
-    "tests/source-usage-filters.test.ts"
+    "apps/web-antd/src/views/intelligence/components/ProductWatchPanel.vue",
+    "server/PRODUCT-WATCH-REPLACEMENT.md",
+    "server/product-watch-cancelled-run.test.mjs",
+    "server/product-watch-schedule.test.mjs",
+    "server/product-watch-store.mjs",
+    "tests/product-watch-run.test.ts"
   ],
   "changes": [
-    "新来源/日期/状态筛选加载或失败时隐藏不匹配旧明细，显示筛选状态与就地重试；取消过期网络请求",
-    "商品列表及卡片按当前页引用ID读取关联关键词名称，中文优先、列内显示并保留跳转，解除全局筛选选项数量上限对名称显示的影响"
+    "实际修改时间或启用状态后按新计划和北京时间日期创建任务；重复保存、重复检查和重启不重复创建，手动提前执行与定时共用当日计划身份",
+    "取消后的今日任务可手动创建独立新轮次，保留旧任务和账本；活动任务或未知请求阻止新轮次时显示原因，其他市场继续调度",
+    "新任务可重试当天失败观察，成功观察复用；当前同日旧取消任务及到点前保存时间的明确证据场景使用确定兼容版本，避免今日旧标记误跳过"
   ],
   "verification": {
     "status": "skipped-by-user",
     "ci": "not-awaited",
-    "note": "发布重复测试/类型/lint/回归/验证构建/界面验收及CI等待按用户策略跳过；同候选正式前端/API产物各生成一次",
+    "note": "发布重复测试/类型/lint/回归/界面验收/验证构建及CI等待按用户要求跳过；冻结候选正式前端/API镜像各生成一次",
     "development": {
-      "frontendTests": "10/10",
-      "backendTests": "7/7 Node/PGlite including workspace reads",
+      "serverTests": "29/29 Node/PGlite passed; serialized after local memory pressure during an initial parallel attempt",
+      "frontendTests": "5/5 passed",
       "webTypecheck": "passed",
-      "frontendBuild": "passed",
-      "apiBundle": "passed",
-      "newFilesCoreLint": "passed",
-      "configuredProjectLint": "blocked by missing eslint-comments plugin",
-      "productionBrowserAcceptance": "not completed because tool URL verification was unavailable",
-      "evidence": "_worktrees/usage-filter-product-keywords-20261125/.artifacts/delivery.json"
+      "frontendBuild": "passed, isolated uiqa, 8491 modules",
+      "apiBundle": "passed, isolated output",
+      "coreLint": "passed with explicit minimal config; 4 files, 96 rules, zero diagnostics",
+      "format": "passed after Oxfmt",
+      "commitlint": "passed with project scope",
+      "configuredProjectLint": "not run",
+      "syntaxAndDiff": "passed",
+      "commitHooks": "disabled with LEFTHOOK=0",
+      "mysqlCI": "not run",
+      "productionBrowserAcceptance": "not performed",
+      "evidence": "_worktrees/product-watch-cancelled-run-20261125/.artifacts/delivery.json"
     }
   },
   "database": {
@@ -47,14 +46,14 @@
     "backup": "skipped-by-user-policy-no-schema-change",
     "consistencyStatus": "skipped-by-user"
   },
-  "readModel": {
-    "globalVersionUnchanged": true,
-    "keywordScoreVersion": "product-research-v4.2-comparison",
-    "effect": "Current-page relation labels only; no projection rebuild, migration or business record changes"
+  "queue": {
+    "oldJournalsPreserved": true,
+    "unknownRequestsNeverReplayed": true,
+    "scheduleRecovery": "Normal runner may create the already configured and due watch once after queue protection is released. No manual production run is invoked for deployment acceptance."
   },
-  "paidCallsForRelease": 0,
+  "paidCallsManuallyTriggeredForRelease": 0,
   "operator": "Codex",
-  "id": "20261125043840-b8e59ddd",
-  "builtAt": "2026-11-25T04:38:40.181Z",
-  "sourceDigest": "b8e59ddd98fd56aca05622f63580e00f5289c86575e30e8f697a0124b5ef8c3b"
+  "id": "20261125085815-94ef0b24",
+  "builtAt": "2026-11-25T08:58:15.617Z",
+  "sourceDigest": "94ef0b24d704edf8b682da44829bfe964d997a12008a25f5735eeb2a22fe4c5b"
 }
