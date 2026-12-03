@@ -57,6 +57,7 @@ import {
   keywordTranslationsAction,
 } from './keyword-names.mjs';
 import { submitKeywordJob } from './keyword-submit.mjs';
+import { createConceptKeywordManagement } from './concept-keyword-management.mjs';
 import { keywordTrendsAction } from './keyword-trends-store.mjs';
 import { createKeywordViewsAction } from './keyword-views.mjs';
 import { localCollect, migrateCredentials } from './local-provider.mjs';
@@ -125,6 +126,7 @@ const workspaceReads = createWorkspaceReads({
 });
 const keywordViewsAction = createKeywordViewsAction({ pool });
 const conceptTaskManagement = createConceptTaskManagement({ pool, sql, putDocument, lock, unlock, requireAdmin });
+const conceptKeywordManagement = createConceptKeywordManagement({ pool });
 let readTimer;
 async function refreshWorkspaceReads() {
   const more = !maintenance && (await workspaceReads.refresh());
@@ -171,6 +173,8 @@ void runQueue(controller.signal);
 void runContentQueue(controller.signal);
 void runCompetitorQueue(controller.signal);
 async function api(input, user) {
+  if (['server_concept_task_keywords', 'server_concept_tasks_list', 'server_concept_seed_match'].includes(input.action))
+    return conceptKeywordManagement.action(input);
   if (input.action === 'server_concept_task_update' || input.action === 'server_concept_task_delete')
     return conceptTaskManagement.action(input, user);
   if (input.action === 'server_collection_batches_merge')
@@ -535,6 +539,7 @@ async function api(input, user) {
       if (duplicate.rows[0])
         return {
           jobId: duplicate.rows[0].id,
+          filteredKeywords: duplicate.rows[0].input.filteredKeywords || [],
           acceptedKeywords:
             duplicate.rows[0].input.existingRecords?.length ??
             duplicate.rows[0].input.limit,
@@ -606,16 +611,18 @@ async function api(input, user) {
         if (rows.length === 0)
           throw new Error('请先在数据源与设置中配置 Semrush MCP');
       }
-      const { job, reused } = await submitKeywordJob(value, input.requestId, {
+      const { job, reused, filteredKeywords } = await submitKeywordJob(value, input.requestId, {
         pool,
         lock,
         unlock,
         registerConceptTask: conceptTaskManagement.register,
+        prepareConceptInput: conceptKeywordManagement.prepare,
       });
       return {
         jobId: job.id,
         tasks: jobTasks(job),
         reused,
+        filteredKeywords,
         acceptedKeywords:
           value.existingRecords?.length ??
           (value.limit > 0
@@ -889,6 +896,9 @@ const server = createServer(async (request, response) => {
             ![
               'auth_status',
               'server_core_rates',
+              'server_concept_task_keywords',
+              'server_concept_tasks_list',
+              'server_concept_seed_match',
               'server_discovery_capabilities',
               'server_discovery_snapshot',
               'server_discovery_trend_snapshot',

@@ -1,18 +1,53 @@
 import { applyTranslations, planTranslations } from './collection-translation-domain.mjs';
 import { cleanKeyword, naturalKey } from './domain.mjs';
 import { mergeKeyword } from './keyword-data.mjs';
+import { expansionKeywordId, keywordIdentityLock } from './keyword-expansion-identity.mjs';
+import { keywordIdentity, keywordIdentitySql } from './keyword-identity.mjs';
 
 export function createKeywordSaver({ pool, sql, prepare = async (record) => record }) {
-  return async function saveKeyword(value, importOnly = false, connection) {
+  // The same normalizer serves the library list, seed matching and final write.
+  // research_keywords stores its JSON in data, while read projections use payload.
+  const identityField = keywordIdentitySql(sql, 'r', { cached: false }).replaceAll('r.payload', 'r.data');
+  const matching = async (c, record, forUpdate = false) => (await c.query(
+    `SELECT data FROM research_keywords r WHERE ${identityField}=$1${forUpdate ? ' FOR UPDATE' : ''}`,
+    [keywordIdentity(record.term)],
+  )).rows.map((row) => row.data);
+  const owned = (saved, record, options) => options.expansionJobId
+    ? saved.id === expansionKeywordId(options.expansionJobId, saved.market, saved.term)
+    : saved.id === record.id;
+  return async function saveKeyword(value, importOnly = false, connection, options = {}) {
     let record = cleanKeyword(value);
+    if (options.skipExisting) {
+      const saved = await matching(connection || pool, record);
+      if (saved.some((item) => !owned(item, record, options))) return { skippedExisting: true };
+      const sameMarket = saved.find((item) => item.market === record.market);
+      if (sameMarket) record = { ...record, id: sameMarket.id, term: sameMarket.term };
+    }
     // Collection callers with an open transaction prepare their batch first.
     // Network requests never run while a keyword row is locked.
     if (!connection || connection === pool) record = await prepare(record);
-    const key = naturalKey(record);
     const ownTransaction = !connection || connection === pool;
     const c = ownTransaction ? await pool.connect() : connection;
     try {
       if (ownTransaction) await c.query('BEGIN');
+      // Serialize equivalent terms even when their spelling or market differs.
+      // All saver paths take this row lock; model preparation stays outside it.
+      const lockName = keywordIdentityLock(record.term);
+      await c.query(sql(
+        'INSERT INTO workspace_documents(name,value) VALUES($1,$2) ON CONFLICT(name) DO NOTHING',
+        'INSERT IGNORE INTO workspace_documents(name,value) VALUES($1,$2)',
+      ), [lockName, {}]);
+      await c.query('SELECT value FROM workspace_documents WHERE name=$1 FOR UPDATE', [lockName]);
+      if (options.skipExisting) {
+        const saved = await matching(c, record, true);
+        if (saved.some((item) => !owned(item, record, options))) {
+          if (ownTransaction) await c.query('COMMIT');
+          return { skippedExisting: true };
+        }
+        const sameMarket = saved.find((item) => item.market === record.market);
+        if (sameMarket) record = { ...record, id: sameMarket.id, term: sameMarket.term };
+      }
+      const key = naturalKey(record);
       // The unique natural key serializes both first inserts and concurrent reruns.
       await c.query(
         sql(
@@ -27,6 +62,10 @@ export function createKeywordSaver({ pool, sql, prepare = async (record) => reco
           [key],
         )
       ).rows[0].data;
+      if (options.skipExisting && current.id !== record.id) {
+        if (ownTransaction) await c.query('COMMIT');
+        return { skippedExisting: true };
+      }
       const merged = mergeKeyword(current, record, importOnly);
       if (record.collectionTranslation) {
         merged.collectionTranslation = record.collectionTranslation;

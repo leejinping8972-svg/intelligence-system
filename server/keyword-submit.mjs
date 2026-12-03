@@ -41,7 +41,7 @@ export function researchSignature(input) {
 export async function submitKeywordJob(
   value,
   requestId,
-  { pool, lock, unlock, registerConceptTask },
+  { pool, lock, unlock, registerConceptTask, prepareConceptInput },
 ) {
   const connection = await pool.connect();
   let held = false;
@@ -57,17 +57,18 @@ export async function submitKeywordJob(
       [requestId],
     );
     const previous = previousResult.rows[0];
-    if (previous) return { job: previous, reused: true };
+    if (previous) return { job: previous, reused: true, filteredKeywords: previous.input.filteredKeywords || [] };
     const active = await connection.query(
       "SELECT id,input FROM research_jobs WHERE status IN ('queued','running') AND cancelled=false",
     );
     if (active.rows.length >= 20)
       throw new Error('后台已有20个待完成任务，请稍后提交');
     const id = randomUUID();
-    if (registerConceptTask && value.batch && !value.existingRecords) {
+    if (registerConceptTask && (value.batch || value.conceptTask) && !value.existingRecords) {
       await connection.query('BEGIN');
       transaction = true;
     }
+    if (prepareConceptInput && !value.existingRecords) value = await prepareConceptInput(value, connection);
     await connection.query(
       'INSERT INTO research_jobs(id,request_id,input,checkpoint) VALUES($1,$2,$3,$4)',
       [id, requestId, value, { submittedAt: new Date().toISOString() }],
@@ -84,6 +85,7 @@ export async function submitKeywordJob(
     return {
       job: inserted.rows[0],
       reused: false,
+      filteredKeywords: value.filteredKeywords || [],
     };
   } catch (error) {
     if (transaction) await connection.query('ROLLBACK').catch(() => {});

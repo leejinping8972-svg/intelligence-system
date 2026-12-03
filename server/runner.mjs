@@ -34,6 +34,8 @@ import { productProgress } from './product-queue.mjs';
 import { resourceResumeAllowed } from './product-resource-domain.mjs';
 import { runSemrushSitesJob } from './semrush-sites-store.mjs';
 import { collect, pool, saveCheckpoint, saveKeyword, usage } from './store.mjs';
+import { keywordIdentity } from './keyword-identity.mjs';
+import { expansionKeywordId } from './keyword-expansion-identity.mjs';
 import { taskOverview } from './task-overview.mjs';
 import { taskContext } from './task-context.mjs';
 import { projectJobTasks } from './task-projection.mjs';
@@ -285,6 +287,7 @@ export async function runJob(job, overrides = {}) {
     patchCollection,
     saveCheckpoint,
     saveKeyword,
+    loadExistingKeywords: async () => (await pool.query('SELECT data FROM research_keywords ORDER BY natural_key')).rows.map((row) => row.data),
     usage,
     checkCancelled,
     submitResearchTrends,
@@ -310,10 +313,23 @@ export async function runJob(job, overrides = {}) {
   cp.startedAt ||= new Date(io.now()).toISOString();
   if (Number(cp.nextRunAt) > io.now()) return;
   cp.nextRunAt = 0;
+  if (input.filterExistingKeywords && !cp.existingKeywordIdentities) {
+    const owned = new Set(cp.keywords.map((record) => record.id));
+    cp.existingKeywordIdentities = [...new Set((await io.loadExistingKeywords()).filter((record) => !owned.has(record.id)).map((record) => keywordIdentity(record.term)))];
+    await io.saveCheckpoint(job, cp);
+  }
+  const existingKeywordIdentities = new Set(cp.existingKeywordIdentities || []);
   const add = async (term, market, seed, source, collectedAt, termZh) => {
     term = normalizeTerm(term);
+    if (input.filterExistingKeywords && existingKeywordIdentities.has(keywordIdentity(term))) {
+      cp.filteredKeywords ||= [];
+      if (!cp.filteredKeywords.includes(term)) cp.filteredKeywords.push(term);
+      return;
+    }
     let record = cp.keywords.find(
-      (item) => naturalKey(item) === naturalKey({ term, market }),
+      (item) => input.filterExistingKeywords
+        ? item.market === market && keywordIdentity(item.term) === keywordIdentity(term)
+        : naturalKey(item) === naturalKey({ term, market }),
     );
     if (record)
       record.source = [
@@ -322,7 +338,7 @@ export async function runJob(job, overrides = {}) {
     else {
       if (capped && cp.keywords.length >= input.limit) return;
       record = {
-        id: randomUUID(),
+        id: input.filterExistingKeywords ? expansionKeywordId(job.id, market, term) : randomUUID(),
         term,
         market,
         ...(input.batch ? { batch: input.batch } : {}),
@@ -347,7 +363,16 @@ export async function runJob(job, overrides = {}) {
       cp.keywords.push(record);
     }
     if (termZh && !record.termZh) record.termZh = termZh;
-    const stored = await io.saveKeyword(record);
+    const stored = await io.saveKeyword(record, false, undefined, {
+      skipExisting: input.filterExistingKeywords === true,
+      ...(input.filterExistingKeywords ? { expansionJobId: job.id } : {}),
+    });
+    if (stored?.skippedExisting) {
+      cp.keywords = cp.keywords.filter((item) => item !== record);
+      cp.filteredKeywords ||= [];
+      if (!cp.filteredKeywords.includes(term)) cp.filteredKeywords.push(term);
+      return;
+    }
     if (stored?.id) Object.assign(record, stored);
   };
   try {

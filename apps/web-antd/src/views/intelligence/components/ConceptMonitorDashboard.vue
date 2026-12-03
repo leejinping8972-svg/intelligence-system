@@ -16,6 +16,7 @@ import {
 } from 'ant-design-vue';
 
 import { cloudWorkspace } from '../cloud-workspace';
+import type { Keyword } from '../data';
 import { state } from '../data';
 import { adminRequest, serverMode, session } from '../session';
 import { useStatistics } from '../statistics-queries';
@@ -65,6 +66,114 @@ const managementRevision = ref(0);
 const managementAccount = ref('');
 const managementError = ref('');
 const managing = ref(false);
+const keywordSearch = ref('');
+const keywordPage = ref(1);
+const keywordRows = ref<Keyword[]>([]);
+const keywordTotal = ref(0);
+const keywordLoading = ref(false);
+const keywordReady = ref(false);
+const keywordError = ref('');
+const keywordConflict = ref(false);
+const originalKeywords = ref<Keyword[]>([]);
+const chosenKeywords = ref<Keyword[]>([]);
+let keywordRequest = 0;
+const addedKeywordIds = computed(() => {
+  const original = new Set(originalKeywords.value.map((item) => item.id));
+  return chosenKeywords.value
+    .filter((item) => !original.has(item.id))
+    .map((item) => item.id);
+});
+const removedKeywordIds = computed(() => {
+  const chosen = new Set(chosenKeywords.value.map((item) => item.id));
+  return originalKeywords.value
+    .filter((item) => !chosen.has(item.id))
+    .map((item) => item.id);
+});
+const chosenKeywordIds = computed(
+  () => new Set(chosenKeywords.value.map((item) => item.id)),
+);
+const managementChanged = computed(
+  () =>
+    managementTarget.value.trim() !== managementBatch.value ||
+    addedKeywordIds.value.length > 0 ||
+    removedKeywordIds.value.length > 0,
+);
+const keywordColumns = [
+  { title: '关键词', key: 'term', dataIndex: 'term' },
+  { title: '市场', key: 'market', dataIndex: 'market', width: 72 },
+  { title: '操作', key: 'action', width: 72 },
+];
+async function loadManagementKeywords(initial = false) {
+  if (keywordConflict.value) return;
+  const request = ++keywordRequest;
+  const batch = managementBatch.value;
+  const account = managementAccount.value;
+  keywordLoading.value = true;
+  keywordError.value = '';
+  try {
+    const result = await adminRequest<{
+      rows: Keyword[];
+      total: number;
+      page: number;
+      selectedKeywords: Keyword[];
+      revision: number;
+    }>('server_concept_task_keywords', {
+      batch,
+      search: keywordSearch.value,
+      page: keywordPage.value,
+      pageSize: 8,
+    });
+    if (
+      request !== keywordRequest ||
+      !managementOpen.value ||
+      session.user?.id !== account
+    )
+      return;
+    if (initial) {
+      originalKeywords.value = result.selectedKeywords;
+      chosenKeywords.value = [...result.selectedKeywords];
+      managementRevision.value = result.revision;
+      keywordReady.value = true;
+    } else if (result.revision !== managementRevision.value) {
+      keywordReady.value = false;
+      keywordConflict.value = true;
+      throw new Error('任务已发生变化，请关闭编辑后重新打开');
+    }
+    keywordRows.value = result.rows;
+    keywordTotal.value = result.total;
+    keywordPage.value = result.page;
+  } catch (cause) {
+    if (
+      request === keywordRequest &&
+      managementOpen.value &&
+      session.user?.id === account
+    ) {
+      keywordError.value =
+        cause instanceof Error ? cause.message : '关键词读取失败，请重试';
+    }
+  } finally {
+    if (request === keywordRequest) keywordLoading.value = false;
+  }
+}
+function searchManagementKeywords() {
+  keywordPage.value = 1;
+  void loadManagementKeywords(!keywordReady.value);
+}
+function addManagementKeyword(id: string) {
+  const keyword = keywordRows.value.find((item) => item.id === id);
+  if (
+    !keyword ||
+    managing.value ||
+    !keywordReady.value ||
+    chosenKeywordIds.value.has(keyword.id)
+  )
+    return;
+  chosenKeywords.value = [...chosenKeywords.value, keyword];
+}
+function removeManagementKeyword(id: string) {
+  if (managing.value || !keywordReady.value) return;
+  chosenKeywords.value = chosenKeywords.value.filter((item) => item.id !== id);
+}
 const selectedBatches = ref<string[]>([]);
 const mergeError = ref('');
 const mergeOpen = ref(false);
@@ -89,7 +198,16 @@ function openManagement(batch: string, mode: 'edit' | 'delete') {
   managementRevision.value = remote.snapshot.value?.batchRevision || 0;
   managementAccount.value = session.user?.id || '';
   managementError.value = '';
+  keywordSearch.value = '';
+  keywordPage.value = 1;
+  keywordRows.value = [];
+  originalKeywords.value = [];
+  chosenKeywords.value = [];
+  keywordReady.value = false;
+  keywordError.value = '';
+  keywordConflict.value = false;
   managementOpen.value = true;
+  if (mode === 'edit') void loadManagementKeywords(true);
 }
 async function manageTask() {
   if (
@@ -101,7 +219,14 @@ async function manageTask() {
   const batch = managementBatch.value;
   const target = managementTarget.value.trim();
   const editing = managementMode.value === 'edit';
-  if (editing && (!target || target === batch)) return;
+  if (
+    editing &&
+    (!target ||
+      !managementChanged.value ||
+      !keywordReady.value ||
+      keywordLoading.value)
+  )
+    return;
   const account = managementAccount.value;
   managing.value = true;
   managementError.value = '';
@@ -110,7 +235,13 @@ async function manageTask() {
       editing ? 'server_concept_task_update' : 'server_concept_task_delete',
       {
         batch,
-        ...(editing ? { target } : {}),
+        ...(editing
+          ? {
+              target,
+              addKeywordIds: addedKeywordIds.value,
+              removeKeywordIds: removedKeywordIds.value,
+            }
+          : {}),
         expectedRevision: managementRevision.value,
       },
     );
@@ -126,7 +257,9 @@ async function manageTask() {
     cloudWorkspace.taskRevision = `concept-task:${result.revision}:${Date.now()}`;
     await remote.reload(true);
     message.success(
-      editing ? '任务名称已更新' : '任务已从看板移除，关联资料和采集任务保留',
+      editing
+        ? '概念任务及关联关键词已更新'
+        : '任务已从看板移除，关联资料和采集任务保留',
     );
   } catch (cause) {
     if (session.user?.id === account) {
@@ -217,6 +350,12 @@ const busy = computed(() => remote.loading.value || preparing.value);
 watch([search, () => state.market], () => {
   page.value = 1;
   selectedBatches.value = [];
+});
+watch(managementOpen, (open) => {
+  if (!open) {
+    keywordRequest++;
+    keywordLoading.value = false;
+  }
 });
 watch(
   () => cloudWorkspace.taskRevision,
@@ -429,6 +568,7 @@ function change(
     <Modal
       v-model:open="managementOpen"
       :title="managementMode === 'edit' ? '编辑任务' : '删除看板任务'"
+      :width="managementMode === 'edit' ? 760 : 520"
       :ok-text="managementMode === 'edit' ? '保存' : '确认删除'"
       cancel-text="取消"
       :ok-button-props="{
@@ -437,7 +577,9 @@ function change(
           !canMerge ||
           (managementMode === 'edit' &&
             (!managementTarget.trim() ||
-              managementTarget.trim() === managementBatch)),
+              !managementChanged ||
+              !keywordReady ||
+              keywordLoading)),
       }"
       :confirm-loading="managing"
       :cancel-button-props="{ disabled: managing }"
@@ -457,8 +599,126 @@ function change(
           @press-enter="manageTask"
         />
         <p class="hci-subtle">
-          所有市场的同名任务一起更新名称，关联资料保留。若需与已有任务合并，请使用“合并任务”。
+          所有市场的同名任务一起更新。若需与已有任务合并，请使用“合并任务”。
         </p>
+        <section
+          class="concept-keyword-editor"
+          aria-label="编辑关联关键词"
+          :aria-busy="keywordLoading"
+        >
+          <div class="concept-keyword-heading">
+            <h3>已关联关键词（{{ chosenKeywords.length }}）</h3>
+            <span class="hci-subtle" role="status"
+              >待添加 {{ addedKeywordIds.length }} · 待移除
+              {{ removedKeywordIds.length }}</span
+            >
+          </div>
+          <p class="hci-subtle">
+            移除仅取消本概念的关联，关键词库中的记录保留；点击保存后生效。
+          </p>
+          <Table
+            row-key="id"
+            size="small"
+            :columns="keywordColumns"
+            :data-source="chosenKeywords"
+            :loading="keywordLoading && !keywordReady"
+            :pagination="{
+              pageSize: 5,
+              showSizeChanger: false,
+              hideOnSinglePage: true,
+            }"
+            :scroll="{ y: 200 }"
+          >
+            <template #bodyCell="{ column, record }">
+              <div v-if="column.key === 'term'" class="concept-keyword-name">
+                <span>{{ record.term }}</span
+                ><small v-if="record.termZh" class="hci-subtle">{{
+                  record.termZh
+                }}</small>
+              </div>
+              <Button
+                v-else-if="column.key === 'action'"
+                type="link"
+                size="small"
+                danger
+                :disabled="managing || !keywordReady"
+                :aria-label="`移除关联关键词${record.term}`"
+                @click="removeManagementKeyword(record.id)"
+                >移除</Button
+              >
+            </template>
+          </Table>
+          <h3>从关键词库添加</h3>
+          <Input.Search
+            v-model:value="keywordSearch"
+            aria-label="搜索关键词库"
+            placeholder="搜索关键词或中文名称"
+            allow-clear
+            :disabled="managing"
+            :loading="keywordLoading"
+            @search="searchManagementKeywords"
+          />
+          <Alert
+            v-if="keywordError"
+            type="error"
+            show-icon
+            :message="keywordError"
+            style="margin: 12px 0"
+          >
+            <template v-if="!keywordConflict" #action
+              ><Button
+                size="small"
+                :disabled="keywordLoading"
+                @click="loadManagementKeywords(!keywordReady)"
+                >重试</Button
+              ></template
+            >
+          </Alert>
+          <Table
+            row-key="id"
+            size="small"
+            :columns="keywordColumns"
+            :data-source="keywordRows"
+            :loading="keywordLoading"
+            :pagination="{
+              current: keywordPage,
+              pageSize: 8,
+              total: keywordTotal,
+              showSizeChanger: false,
+              hideOnSinglePage: true,
+              showTotal: (total: number) => `共 ${total} 个关键词`,
+            }"
+            :scroll="{ y: 240 }"
+            @change="
+              (pagination) => {
+                keywordPage = pagination.current || 1;
+                loadManagementKeywords();
+              }
+            "
+          >
+            <template #bodyCell="{ column, record }">
+              <div v-if="column.key === 'term'" class="concept-keyword-name">
+                <span>{{ record.term }}</span
+                ><small v-if="record.termZh" class="hci-subtle">{{
+                  record.termZh
+                }}</small>
+              </div>
+              <Button
+                v-else-if="column.key === 'action'"
+                type="link"
+                size="small"
+                :disabled="
+                  managing || !keywordReady || chosenKeywordIds.has(record.id)
+                "
+                :aria-label="`添加关联关键词${record.term}`"
+                @click="addManagementKeyword(record.id)"
+                >{{
+                  chosenKeywordIds.has(record.id) ? '已关联' : '添加'
+                }}</Button
+              >
+            </template>
+          </Table>
+        </section>
       </template>
       <template v-else>
         <p class="concept-merge-names">
@@ -602,6 +862,25 @@ function change(
 .concept-merge-names {
   overflow-wrap: anywhere;
   margin: 12px 0;
+}
+.concept-keyword-editor {
+  margin-top: 20px;
+}
+.concept-keyword-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.concept-keyword-editor h3 {
+  margin: 12px 0 8px;
+  font-weight: 600;
+}
+.concept-keyword-name {
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 640px) {
   .concept-monitor-head {

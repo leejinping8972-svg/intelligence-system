@@ -246,6 +246,7 @@ interface ResearchSubmission {
   tasks: Task[];
   acceptedKeywords?: number;
   reused?: boolean;
+  filteredKeywords?: string[];
 }
 let clearing = false;
 let initialized = '';
@@ -810,6 +811,7 @@ async function doSubmitCloudResearch(
     seeds: input.seeds,
     markets: input.markets,
     ...(input.batch?.trim() ? { batch: input.batch.trim() } : {}),
+    ...(input.conceptTask?.trim() ? { conceptTask: input.conceptTask.trim() } : {}),
     sources: input.sources,
     depth: input.depth,
     limit: input.limit ?? 0,

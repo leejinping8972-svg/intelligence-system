@@ -5,9 +5,12 @@ export const defaultRelatedPlan = {
   relatedProducts: 10,
   relatedAdPages: 1,
   relatedAds: 20,
+  relatedAdStatus: 'ACTIVE',
   relatedSites: 5,
 };
 export function validateRelatedPlan(plan) {
+  if (!['ACTIVE', 'ALL'].includes(plan.relatedAdStatus))
+    throw new Error('请选择有效的广告投放状态');
   for (const [field, allowed] of [
     ['relatedSources', RELATED_SOURCES],
     ['productProviders', ['sorftime', 'semrush', 'tiktok_shop']],

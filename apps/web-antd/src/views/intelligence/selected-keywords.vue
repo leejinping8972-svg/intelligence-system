@@ -52,7 +52,6 @@ import KeywordTrendComparison from './components/KeywordTrendComparison.vue';
 import KeywordTrendsControl from './components/KeywordTrendsControl.vue';
 import SocialTrendCell from './components/SocialTrendCell.vue';
 import { useFilteredSelection } from './resource-list';
-import DailyDiscoveryPlan from './components/DailyDiscoveryPlan.vue';
 import AdsCollectDialog from './components/AdsCollectDialog.vue';
 import ConsumerReportDialog from './components/ConsumerReportDialog.vue';
 import KeywordTrendDialog from './components/KeywordTrendDialog.vue';
@@ -287,8 +286,7 @@ async function exportSelectedKeywords() {
     >
       <Button @click="router.push('/research')">返回概念研究</Button>
       <Button @click="router.push('/monitor')">查看后台任务</Button>
-      <DailyDiscoveryPlan />
-      <KeywordTrendsControl :ids="ids" :visible-ids="serverMode ? rows.map((r) => r.id) : undefined" />
+      <KeywordTrendsControl :ids="ids" :visible-ids="serverMode ? rows.map((r) => r.id) : undefined" :initial-open="$route.query.dailyPlan === 'merge'" />
       <Button :disabled="!rows.length" @click="exportSelectedKeywords">完整导出</Button>
     </PageHeader>
     <Alert

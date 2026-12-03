@@ -49,9 +49,11 @@ export interface TrendPlan {
   relatedProducts: number;
   relatedAdPages: number;
   relatedAds: number;
+  relatedAdStatus?: 'ACTIVE' | 'ALL';
   relatedSites: number;
 }
 export interface TrendSnapshot {
+  dailyConsolidation?: { effectiveDay: string };
   requiresPlanReview?: boolean;
   plan: TrendPlan;
   summaries: SocialSummary[];

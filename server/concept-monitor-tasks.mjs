@@ -99,6 +99,12 @@ export function createConceptTaskManagement({
     const settings = await settingsForUpdate(c);
     const registry = (await read(c, CONCEPT_TASKS)) || { tasks: [] };
     const batch = canonicalBatch(input.batch, settings.aliases);
+    if (input.conceptTask) {
+      const saved = await c.query("SELECT payload FROM workspace_statistic_rows WHERE kind='concept-monitor' AND market='ALL' AND variant='all'");
+      const selected = canonicalBatch(input.conceptTask, settings.aliases);
+      if (selected !== batch || !conceptTaskRows(saved.rows.map((row) => row.payload), registry, settings, 'ALL').some((task) => canonicalBatch(task.batch, settings.aliases) === selected))
+        throw Error('所选概念任务已被移除或不存在，请刷新后重新选择');
+    }
     const old = (registry.tasks || []).filter(
       (task) => canonicalBatch(task.batch, settings.aliases) === batch,
     );
@@ -137,6 +143,10 @@ export function createConceptTaskManagement({
       throw Error('概念任务操作无效');
     const batch = batchName(input.batch);
     const target = updating ? batchName(input.target) : '';
+    const addIds = input.addKeywordIds || [];
+    const removeIds = input.removeKeywordIds || [];
+    if (![addIds, removeIds].every((ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 160)) || addIds.some((id) => removeIds.includes(id)))
+      throw Error('关联关键词名单无效，请刷新看板后重新选择');
     if (
       !batch ||
       batch.length > 100 ||
@@ -197,6 +207,26 @@ export function createConceptTaskManagement({
         updating && target !== source
           ? mergeBatchAliases(settings.aliases, [source], target).aliases
           : settings.aliases;
+      const keywordMembership = { ...settings.keywordMembership };
+      if (updating && (addIds.length || removeIds.length)) {
+        const idField = sql("data->>'id'", "JSON_UNQUOTE(JSON_EXTRACT(data,'$.id'))");
+        if (addIds.length) {
+          const found = await c.query(`SELECT data FROM research_keywords WHERE ${idField} IN (${addIds.map((_, i) => `$${i + 1}`).join(',')})`, addIds);
+          const existing = new Set(found.rows.map((row) => row.data.id));
+          if (addIds.some((id) => !existing.has(id))) throw Error('待添加关键词已被删除，请刷新后重新选择');
+        }
+        const additions = new Set();
+        const removals = new Set();
+        for (const [name, entry] of Object.entries(keywordMembership)) {
+          if (canonicalBatch(name, settings.aliases) !== source) continue;
+          for (const id of entry.addIds || []) additions.add(id);
+          for (const id of entry.removeIds || []) removals.add(id);
+          delete keywordMembership[name];
+        }
+        for (const id of addIds) { additions.add(id); removals.delete(id); }
+        for (const id of removeIds) { additions.delete(id); removals.add(id); }
+        Object.defineProperty(keywordMembership, target, { value: { addIds: [...additions], removeIds: [...removals] }, enumerable: true, configurable: true, writable: true });
+      }
       const tasks = registry.tasks.filter(
         (task) => canonicalBatch(task.batch, settings.aliases) !== source,
       );
@@ -215,14 +245,16 @@ export function createConceptTaskManagement({
           ...settings,
           revision,
           aliases,
+          keywordMembership,
           history: [
             ...(settings.history || []),
             {
               at: new Date().toISOString(),
               actor: user.id,
-              operation: updating ? 'rename' : 'hide',
+              operation: updating ? (addIds.length || removeIds.length ? 'edit-keywords' : 'rename') : 'hide',
               batches: [source],
               target: updating ? target : source,
+              ...(updating && (addIds.length || removeIds.length) ? { addKeywordIds: addIds, removeKeywordIds: removeIds } : {}),
             },
           ],
         },
@@ -273,6 +305,10 @@ export function createConceptTaskManagement({
         false,
         c,
       );
+      if (updating && (addIds.length || removeIds.length)) {
+        const { createConceptMonitor } = await import('./concept-monitor.mjs');
+        await createConceptMonitor({ pool, sql, putDocument }).rebuild(c, `concept-edit:${revision}`);
+      }
       await c.query('COMMIT');
       return { batch: updating ? target : source, revision };
     } catch (error) {
