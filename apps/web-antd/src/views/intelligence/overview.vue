@@ -10,6 +10,7 @@ import { productDiscoveryDay, shanghaiDay } from '../../../../../server/collecti
 import { inNewProductPool } from '../../../../../server/product-pool-domain.mjs';
 import { trendOption } from './charts';
 import ConceptMonitorDashboard from './components/ConceptMonitorDashboard.vue';
+import CollectionTime from './components/CollectionTime.vue';
 import NewResearchDialog from './components/NewResearchDialog.vue';
 import PageHeader from './components/PageHeader.vue';
 import WeeklySummaryDashboard from './components/WeeklySummaryDashboard.vue';
@@ -153,11 +154,16 @@ function selectMarket(name: string) {
     <PageHeader
       title="情报总览"
       description="从需求变化到竞品动态，在一处完成你的选品研究。"
+      :show-sync-status="false"
     >
       <Button @click="router.push('/imports')">导入数据</Button><NewResearchDialog />
+      <template #tabs-extra>
+        <span v-if="serverMode && overview.snapshot.value" class="overview-updated" role="status">
+          数据更新于 <CollectionTime :at="overview.snapshot.value.generatedAt" /><span v-if="overview.indexing.value"> · 更新中</span>
+        </span>
+      </template>
     </PageHeader>
     <Alert v-if="overview.error.value" type="error" :message="overview.error.value" show-icon />
-    <div v-if="serverMode && overview.snapshot.value" class="hci-subtle" style="margin-bottom:12px">数据更新于 {{ new Date(overview.snapshot.value.generatedAt).toLocaleString('zh-CN') }}<span v-if="overview.indexing.value"> · 更新中</span></div>
     <div v-if="!serverMode || overview.snapshot.value?.counts.keywords === 0" class="hci-demo-note">
       <b>空白工作区</b>系统不再预置样本。请从概念研究、公开数据采集或数据导入开始建立真实结果。
     </div>

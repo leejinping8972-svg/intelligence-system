@@ -21,6 +21,7 @@ import {
   sessionUser,
 } from './auth.mjs';
 import { createCollectionBatchJobs } from './collection-batch-jobs.mjs';
+import { createConceptTaskManagement } from './concept-monitor-tasks.mjs';
 import {
   competitorAction,
   runCompetitorQueue,
@@ -123,6 +124,7 @@ const workspaceReads = createWorkspaceReads({
   isWorkspaceSyncKey,
 });
 const keywordViewsAction = createKeywordViewsAction({ pool });
+const conceptTaskManagement = createConceptTaskManagement({ pool, sql, putDocument, lock, unlock, requireAdmin });
 let readTimer;
 async function refreshWorkspaceReads() {
   const more = !maintenance && (await workspaceReads.refresh());
@@ -169,6 +171,8 @@ void runQueue(controller.signal);
 void runContentQueue(controller.signal);
 void runCompetitorQueue(controller.signal);
 async function api(input, user) {
+  if (input.action === 'server_concept_task_update' || input.action === 'server_concept_task_delete')
+    return conceptTaskManagement.action(input, user);
   if (input.action === 'server_collection_batches_merge')
     return createCollectionBatchJobs({pool, sql, putDocument, lock, unlock, requireAdmin}).submit(input, user);
   if (input.action === 'server_product_keywords_submit')
@@ -606,6 +610,7 @@ async function api(input, user) {
         pool,
         lock,
         unlock,
+        registerConceptTask: conceptTaskManagement.register,
       });
       return {
         jobId: job.id,

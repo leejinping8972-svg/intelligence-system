@@ -42,6 +42,9 @@ export function useStatistics<T>(query: ComputedRef<Record<string, unknown>>) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   async function reload(force = false) {
     if (!serverMode || !active || query.value.enabled === false || !session.user) return;
+    // A manual/activation refresh supersedes a queued cache read. Otherwise that
+    // timer can increment sequence while the fresh request is still in flight.
+    if (timer) { clearTimeout(timer); timer = undefined; }
     const ticket = ++sequence;
     const { enabled: _enabled, ...input } = query.value;
     const key = keyOf(input);

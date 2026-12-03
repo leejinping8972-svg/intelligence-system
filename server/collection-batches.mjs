@@ -7,6 +7,7 @@ import {
   canonicalBatch,
   mergeBatchAliases,
 } from './collection-batch-domain.mjs';
+import { CONCEPT_TASKS, conceptTaskRows } from './concept-monitor-tasks.mjs';
 
 export function validateBatchMerge(input) {
   if (!Array.isArray(input.batches) || input.batches.length < 2 || input.batches.length > 50 ||
@@ -70,9 +71,9 @@ export function createCollectionBatchAction({
           "SELECT payload FROM workspace_statistic_rows WHERE kind='concept-monitor' AND market='ALL' AND variant='all'",
         )
       ).rows;
-      const available = new Set(
-        saved.map((row) => canonicalBatch(row.payload.batch, previous.aliases)),
-      );
+      const registry = (await c.query('SELECT value FROM workspace_documents WHERE name=$1', [CONCEPT_TASKS])).rows[0]?.value;
+      const available = new Set(conceptTaskRows(saved.map(row => row.payload), registry, previous, 'ALL')
+        .map(row => canonicalBatch(row.batch, previous.aliases)));
       if (sources.some((name) => !available.has(name)))
         throw new Error('所选批次已不存在，请刷新看板');
       const { aliases, target } = mergeBatchAliases(
@@ -153,7 +154,7 @@ export function createCollectionBatchAction({
       await putDocument(
         'workspace_documents',
         BATCH_SETTINGS,
-        { revision, aliases, history: [...(previous.history || []), event] },
+        { ...previous, revision, aliases, history: [...(previous.history || []), event] },
         false,
         c,
       );

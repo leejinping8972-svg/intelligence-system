@@ -858,6 +858,7 @@ async function doSubmitCloudResearch(
         .map((task) => task.cloudJobId),
     ).size;
     cloudWorkspace.error = '';
+    cloudWorkspace.taskRevision = `submitted:${result.jobId}`;
     void syncCloudWorkspace().catch(() => {});
     return result;
   } finally {

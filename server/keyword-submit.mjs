@@ -41,10 +41,11 @@ export function researchSignature(input) {
 export async function submitKeywordJob(
   value,
   requestId,
-  { pool, lock, unlock },
+  { pool, lock, unlock, registerConceptTask },
 ) {
   const connection = await pool.connect();
   let held = false;
+  let transaction = false;
   try {
     for (let attempt = 0; attempt < 25 && !held; attempt++) {
       held = await lock(connection, 'keyword-submit');
@@ -63,6 +64,10 @@ export async function submitKeywordJob(
     if (active.rows.length >= 20)
       throw new Error('后台已有20个待完成任务，请稍后提交');
     const id = randomUUID();
+    if (registerConceptTask && value.batch && !value.existingRecords) {
+      await connection.query('BEGIN');
+      transaction = true;
+    }
     await connection.query(
       'INSERT INTO research_jobs(id,request_id,input,checkpoint) VALUES($1,$2,$3,$4)',
       [id, requestId, value, { submittedAt: new Date().toISOString() }],
@@ -71,10 +76,18 @@ export async function submitKeywordJob(
       'SELECT * FROM research_jobs WHERE id=$1',
       [id],
     );
+    if (transaction) {
+      await registerConceptTask(value, inserted.rows[0], connection);
+      await connection.query('COMMIT');
+      transaction = false;
+    }
     return {
       job: inserted.rows[0],
       reused: false,
     };
+  } catch (error) {
+    if (transaction) await connection.query('ROLLBACK').catch(() => {});
+    throw error;
   } finally {
     try {
       if (held) await unlock(connection, 'keyword-submit');

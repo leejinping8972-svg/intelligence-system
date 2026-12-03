@@ -1,6 +1,7 @@
 import {BATCH_SETTINGS, batchRecord} from './collection-batch-domain.mjs';
 import {conceptMemberKey} from './concept-members.mjs';
 import { conceptMonitorRows } from './concept-monitor-domain.mjs';
+import { CONCEPT_TASKS, conceptTaskRows } from './concept-monitor-tasks.mjs';
 import { shanghaiDay } from './collection-time.mjs';
 import { weekStart } from './weekly-summary-domain.mjs';
 import { statisticsRefreshSchedule } from './workspace-statistics.mjs';
@@ -130,60 +131,33 @@ export function createConceptMonitor({ pool, sql, putDocument }) {
         'SELECT value FROM workspace_documents WHERE name=$1',
         [snapshotKey(market)],
       );
-      const snapshot = saved.rows[0]?.value || null;
-      const params = [KIND, market, 'all'];
-      let where = 'kind=$1 AND market=$2 AND variant=$3';
-      const field = (name) =>
-        sql(
-          `payload->>'${name}'`,
-          `JSON_UNQUOTE(JSON_EXTRACT(payload,'$.${name}'))`,
-        );
-      const search = String(input.search || '')
-        .normalize('NFKC')
-        .trim()
-        .toLowerCase()
-        .slice(0, 100);
-      if (search) {
-        params.push(
-          `%${search.replaceAll('!', '!!').replaceAll('%', '!%').replaceAll('_', '!_')}%`,
-        );
-        where += ` AND LOWER(${field('batch')}) LIKE $${params.length} ESCAPE '!'`;
-      }
-      const sort =
-        numericSorts.has(input.sort) ||
-        ['batch', 'markets', 'collectedAt'].includes(input.sort)
-          ? input.sort
-          : 'collectedAt';
-      const order = input.order === 'ascend' ? 'ASC' : 'DESC';
-      const value = numericSorts.has(sort)
-        ? `CAST(${field(sort)} AS DECIMAL(20,0))`
-        : field(sort);
-      const ordering = `${sort === 'collectedAt' ? `CASE WHEN ${value}='' THEN 1 ELSE 0 END,` : ''}${value} ${order},position ASC`;
-      const count = snapshot
-        ? await connection.query(
-            `SELECT COUNT(*) AS total FROM workspace_statistic_rows WHERE ${where}`,
-            params,
-          )
-        : null;
-      const total = Number(count?.rows[0].total || 0);
-      const pageSize = Math.max(
-        1,
-        Math.min(100, Math.floor(Number(input.pageSize) || 20)),
-      );
-      const page = Math.max(
-        1,
-        Math.min(
-          Math.ceil(total / pageSize) || 1,
-          Math.floor(Number(input.page) || 1),
-        ),
-      );
-      const result = snapshot
-        ? await connection.query(
-            `SELECT payload FROM workspace_statistic_rows WHERE ${where} ORDER BY ${ordering} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-            [...params, pageSize, (page - 1) * pageSize],
-          )
-        : null;
-      const rows = result?.rows.map((row) => row.payload) || [];
+      const settings = (await connection.query('SELECT value FROM workspace_documents WHERE name=$1', [BATCH_SETTINGS])).rows[0]?.value;
+      const registry = (await connection.query('SELECT value FROM workspace_documents WHERE name=$1', [CONCEPT_TASKS])).rows[0]?.value;
+      const persisted = saved.rows[0]?.value || null;
+      const currentDay = shanghaiDay(Date.now());
+      const snapshot = persisted || (registry?.tasks?.some(task => !task.hidden) ? {
+        generatedAt: registry.updatedAt, day: currentDay, weekStart: weekStart(currentDay), indexing: true,
+      } : null);
+      if (snapshot) snapshot.batchRevision = settings?.revision || 0;
+      const result = persisted ? await connection.query(
+        'SELECT payload FROM workspace_statistic_rows WHERE kind=$1 AND market=$2 AND variant=$3 ORDER BY position',
+        [KIND, market, 'all'],
+      ) : null;
+      const search = String(input.search || '').normalize('NFKC').trim().toLowerCase().slice(0, 100);
+      const sort = numericSorts.has(input.sort) || ['batch', 'markets', 'collectedAt'].includes(input.sort) ? input.sort : 'collectedAt';
+      const direction = input.order === 'ascend' ? 1 : -1;
+      const allRows = conceptTaskRows(result?.rows.map(row => row.payload) || [], registry, settings, market)
+        .filter(row => !search || row.batch.toLowerCase().includes(search))
+        .sort((a, b) => {
+          const left = sort === 'collectedAt' ? a.collectedAt || a.createdAt || '' : a[sort];
+          const right = sort === 'collectedAt' ? b.collectedAt || b.createdAt || '' : b[sort];
+          if (sort === 'collectedAt' && (!left || !right)) return !left === !right ? 0 : !left ? 1 : -1;
+          return (numericSorts.has(sort) ? Number(left) - Number(right) : String(left).localeCompare(String(right))) * direction;
+        });
+      const total = allRows.length;
+      const pageSize = Math.max(1, Math.min(100, Math.floor(Number(input.pageSize) || 20)));
+      const page = Math.max(1, Math.min(Math.ceil(total / pageSize) || 1, Math.floor(Number(input.page) || 1)));
+      const rows = allRows.slice((page - 1) * pageSize, page * pageSize);
       await connection.query('COMMIT');
       return {
         rows,
