@@ -1,50 +1,81 @@
 {
-  "title": "情报总览布局调整与概念监控任务管理",
-  "sourceSha": "65b3c100b7e492a6042fcc8fca1918b4f6f62f12",
+  "title": "概念关键词编辑、已有任务拓词与每日计划合并",
+  "sourceSha": "8fd85a5520adddbe2e74d2152e1bbcbdcf679120",
   "featureShas": [
-    "65b3c100b7e492a6042fcc8fca1918b4f6f62f12"
+    "8fd85a5520adddbe2e74d2152e1bbcbdcf679120"
   ],
   "files": [
     "apps/web-antd/src/views/intelligence/cloud-workspace.ts",
     "apps/web-antd/src/views/intelligence/components/ConceptMonitorDashboard.vue",
-    "apps/web-antd/src/views/intelligence/components/PageHeader.vue",
-    "apps/web-antd/src/views/intelligence/navigation.ts",
-    "apps/web-antd/src/views/intelligence/overview.vue",
-    "apps/web-antd/src/views/intelligence/statistics-queries.ts",
+    "apps/web-antd/src/views/intelligence/components/DailyDiscoveryPlan.vue",
+    "apps/web-antd/src/views/intelligence/components/KeywordTrendsControl.vue",
+    "apps/web-antd/src/views/intelligence/components/NewMonitorDialog.vue",
+    "apps/web-antd/src/views/intelligence/concept-seed-matching.ts",
+    "apps/web-antd/src/views/intelligence/daily-discovery-merge.ts",
+    "apps/web-antd/src/views/intelligence/keyword-research.ts",
+    "apps/web-antd/src/views/intelligence/keyword-social-trends.ts",
+    "apps/web-antd/src/views/intelligence/research.vue",
+    "apps/web-antd/src/views/intelligence/selected-keywords.vue",
+    "server/CONCEPT-KEYWORD-MANAGEMENT.md",
     "server/CONCEPT-MONITOR-TASKS.md",
+    "server/DAILY-PLAN-CONSOLIDATION.md",
     "server/collection-batches.mjs",
+    "server/concept-keyword-management.mjs",
+    "server/concept-keyword-management.test.mjs",
+    "server/concept-monitor-domain.mjs",
     "server/concept-monitor-tasks.mjs",
-    "server/concept-monitor-tasks.test.mjs",
     "server/concept-monitor.mjs",
+    "server/daily-discovery.mjs",
+    "server/daily-plan-consolidation.integration.test.mjs",
+    "server/daily-plan-consolidation.mjs",
+    "server/daily-plan-consolidation.test.mjs",
+    "server/domain.mjs",
     "server/index.mjs",
+    "server/keyword-expansion-identity.mjs",
+    "server/keyword-expansion-identity.test.mjs",
+    "server/keyword-refresh.test.mjs",
+    "server/keyword-related-daily.mjs",
+    "server/keyword-related-plan.mjs",
+    "server/keyword-store.mjs",
     "server/keyword-submit.mjs",
-    "tests/cloud-workspace.test.ts",
-    "tests/concept-monitor-refresh.test.ts"
+    "server/keyword-trends-domain.mjs",
+    "server/keyword-trends-engine.mjs",
+    "server/keyword-trends-store.mjs",
+    "server/runner.mjs",
+    "tests/concept-seed-matching.test.ts",
+    "tests/daily-discovery-merge.test.ts"
   ],
   "changes": [
-    "移除总览同步提示、全局待审核页签和看板底部说明，数据更新时间右移，按钮与搜索框等高",
-    "新概念研究与队列接收同事务登记，零结果立即出现在看板；修复旧请求和缓存覆盖刷新结果",
-    "管理员可修改任务名称或从看板移除任务，保留关联资料、历史、账本、检查点与后台任务"
+    "概念看板编辑支持从全关键词库添加或移除关联，名称和关键词同事务保存；保留原词及资源",
+    "新建概念支持已有任务归属，AI及手动种子全库匹配并注明过滤词，新扩词落库去重及中断恢复防覆盖",
+    "每日发现并入趋势采集/每日监控，保留原计划设置和历史；明确保存原子停旧计划，统一自动计划次日生效且不新增默认趋势来源"
   ],
   "verification": {
     "status": "skipped-by-user",
     "ci": "not-awaited",
-    "note": "按用户要求跳过发布重复测试、类型、lint、回归、界面验收、验证构建与CI等待；同候选正式前端与API镜像各生成一次",
+    "note": "按用户要求跳过发布重复测试、类型、lint、回归、界面验收、验证构建及CI等待；同候选正式前端与API镜像各生成一次",
     "development": {
-      "serverTests": "26/26 passed; expanded new task scenarios subsequently passed 2/2",
-      "frontendTests": "45/45 passed, including 3 refresh race regressions",
+      "conceptBackend": "40/40",
+      "dailyBackend": "61/61",
+      "frontendCombined": "40/40",
+      "dailyFrontend": "5/5",
       "webTypecheck": "passed",
-      "frontendBuild": "passed; isolated uiqa; 8494 modules",
-      "apiBundle": "passed; isolated output",
-      "coreLint": "passed; explicit minimal correctness configuration; 12 files, 100 rules, zero diagnostics",
-      "format": "6 selected component/new test/module files passed Oxfmt",
-      "commitlint": "passed with project scope",
-      "syntaxAndDiff": "passed",
-      "browser": "9 groups passed; 1440px desktop and 390px mobile; no page errors or unexpected external requests; local icon fixtures",
-      "fullRepositoryTestsAndProjectLint": "not run",
-      "mysqlCI": "not run",
-      "commitHooks": "disabled with LEFTHOOK=0 to avoid repository-wide fixes",
-      "evidence": "_worktrees/overview-concept-management-20261203/.artifacts/delivery.json"
+      "frontendBuildModules": 8496,
+      "apiBundle": "passed",
+      "coreCorrectnessLint": "passed",
+      "commitlint": "passed",
+      "browserConcept": "7/7",
+      "browserDaily": "6/6",
+      "browserErrors": 0,
+      "unexpectedExternalRequests": 0,
+      "knownBaselineFailure": "daily-discovery.integration.test.mjs:111 expects fixed qa-word id, reproduced on unchanged c08c2bd8",
+      "notRun": [
+        "full repository test suite",
+        "full project lint",
+        "MySQL environment tests",
+        "CI"
+      ],
+      "evidence": "_worktrees/concept-keyword-management-20261203/.artifacts/delivery.json"
     }
   },
   "database": {
@@ -52,17 +83,19 @@
     "migration": false,
     "startupMigration": false,
     "backup": "skipped-by-user-policy-no-schema-change",
-    "consistencyStatus": "skipped-by-user"
+    "consistencyStatus": "skipped-by-user",
+    "derivedIndex": "Concept monitor v4 to v5 rebuilt normally by existing background indexer; not a business migration",
+    "runtimeWrites": "Keyword identity lock documents in existing workspace_documents table"
   },
   "queue": {
     "oldJournalsPreserved": true,
     "unknownRequestsNeverReplayed": true,
     "historicalPartialRequests": 5,
-    "note": "Existing product-watch unknown requests can continue blocking same-market scheduling; deployment does not resume them."
+    "note": "Legacy plans are not migrated or enabled by deployment; previous partial watch blockers remain protected. New expansion dedup uses stable job-owned keyword IDs."
   },
   "paidCallsManuallyTriggeredForRelease": 0,
   "operator": "Codex",
-  "id": "20261203083618-1f79d33c",
-  "builtAt": "2026-12-03T08:36:18.831Z",
-  "sourceDigest": "1f79d33c2f9aef185adf571385467dcb66a17bf55a4569a6bbe545c585d3638a"
+  "id": "20261203113708-6f347074",
+  "builtAt": "2026-12-03T11:37:08.856Z",
+  "sourceDigest": "6f347074cf3efe98906ae82cd4979495538e2e241f97508b303751ea0f93eadb"
 }
