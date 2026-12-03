@@ -8,6 +8,7 @@ import {
   mergeBatchAliases,
 } from './collection-batch-domain.mjs';
 import { CONCEPT_TASKS, conceptTaskRows } from './concept-monitor-tasks.mjs';
+import { mergeConceptKeywordSettings } from './concept-keyword-management.mjs';
 
 export function validateBatchMerge(input) {
   if (!Array.isArray(input.batches) || input.batches.length < 2 || input.batches.length > 50 ||
@@ -81,6 +82,7 @@ export function createCollectionBatchAction({
         sources,
         input.target,
       );
+      const keywordMembership = await mergeConceptKeywordSettings(c, previous, sources, target, aliases);
       const changed = { keywords: 0, ads: 0 };
       // Rewrite only current affiliations. Related records are retained, never moved by proximity.
       // The identity map also covers not-yet-indexed data and late writes from old jobs.
@@ -154,7 +156,7 @@ export function createCollectionBatchAction({
       await putDocument(
         'workspace_documents',
         BATCH_SETTINGS,
-        { ...previous, revision, aliases, history: [...(previous.history || []), event] },
+        { ...previous, revision, aliases, ...(keywordMembership ? { keywordMembership } : {}), history: [...(previous.history || []), event] },
         false,
         c,
       );

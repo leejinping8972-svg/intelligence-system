@@ -9,7 +9,6 @@ import { Button, Form, message, Modal, Select, Switch } from 'ant-design-vue';
 
 import { monitorProduct, state } from '../data';
 import CompetitorWatchPanel from './CompetitorWatchPanel.vue';
-import DailyDiscoveryPlan from './DailyDiscoveryPlan.vue';
 import ProductWatchPanel from './ProductWatchPanel.vue';
 import DiscoveryPlanForm from './DiscoveryPlanForm.vue';
 import KeywordTrendsControl from './KeywordTrendsControl.vue';
@@ -45,9 +44,8 @@ const options = [
   { value: 'ingredients', label: '成分风向' },
   { value: 'site', label: '独立站上新与变化' },
   { value: 'advertiser', label: '广告主素材变化' },
-  { value: 'daily', label: '每日关键词商品与广告发现' },
   { value: 'hotwords', label: 'Semrush热门词' },
-  { value: 'trends', label: '关键词与社交趋势' },
+  { value: 'trends', label: '关键词趋势 / 每日发现与监测' },
   { value: 'market', label: '国家市场采集计划' },
   { value: 'product_watch', label: '商品持续监控' },
   { value: 'product', label: '原商品关注' },
@@ -93,7 +91,6 @@ const options = [
         emit('saved');
       "
     />
-    <DailyDiscoveryPlan v-else-if="kind === 'daily'" embedded @saved="saved" />
     <SemrushHotwordsSidebar v-else-if="kind === 'hotwords'" embedded @saved="saved" />
     <KeywordTrendsControl v-else-if="kind === 'trends'" :ids="[]" embedded @saved="saved" />
     <MarketCollectionDialog v-else-if="kind === 'market'" embedded @saved="saved" />

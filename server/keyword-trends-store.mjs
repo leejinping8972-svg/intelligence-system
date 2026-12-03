@@ -23,6 +23,7 @@ import {
 } from './keyword-trends-engine.mjs';
 import { fetchSocialTrend } from './keyword-trends-provider.mjs';
 import { withQueueConfig } from './queue-config-lock.mjs';
+import { consolidateDailyDiscovery, DAILY_DISCOVERY_PLAN, DAILY_CONSOLIDATION } from './daily-plan-consolidation.mjs';
 
 export function keywordTrendIO(c = pool, overrides = {}) {
   const read = async (name) =>
@@ -164,6 +165,7 @@ function submissionIO(c) {
 export async function keywordTrendsAction(input, user) {
   if (input.action === 'server_keyword_trends_snapshot') {
     const result = await trendAction(input, user, keywordTrendIO());
+    result.dailyConsolidation = await keywordTrendIO().db.read(DAILY_CONSOLIDATION);
     const queued = await keywordTrendIO().db.list('keyword-trends:inbox:');
     result.queuedSubmissions = queued.length;
     for (const { value } of queued)
@@ -199,9 +201,33 @@ export async function keywordTrendsAction(input, user) {
   }
   if (user?.role !== 'admin') throw new Error('仅管理员可配置或提交趋势采集');
   if (maintenance) throw new Error('系统维护中，请稍后提交趋势采集');
-  return withQueueConfig('keyword-trends-config', (c) =>
-    trendAction(input, user, submissionIO(c)),
-  );
+  return withQueueConfig('keyword-trends-config', async (c) => {
+    const io = submissionIO(c);
+    if (input.action === 'server_keyword_trends_save' && input.consolidateDailyDiscovery === true) {
+      const guards = [];
+      try {
+        for (const name of ['keyword-trends-runner', 'daily-discovery']) {
+          if (!(await lock(c, name))) throw new Error('每日采集正在处理，请稍后再合并计划');
+          guards.push(name);
+        }
+        return await consolidateDailyDiscovery(input, io);
+      } finally {
+        for (const name of guards.reverse()) await unlock(c, name);
+      }
+    }
+    if (input.action === 'server_keyword_trends_save') {
+      if (!(await lock(c, 'daily-discovery'))) throw new Error('每日计划正在处理，请稍后保存');
+      try {
+        const legacy = await io.db.read(DAILY_DISCOVERY_PLAN);
+        if (legacy?.enabled && input.plan?.enabled && input.plan?.relatedSources?.some((s) => ['products', 'ads'].includes(s)))
+          throw new Error('原每日发现计划仍在启用，请先载入原设置并合并，避免重复采集');
+        return await trendAction(input, user, io);
+      } finally {
+        await unlock(c, 'daily-discovery');
+      }
+    }
+    return trendAction(input, user, io);
+  });
 }
 export async function drainTrendInbox(c, io = keywordTrendIO(c)) {
   // Only this guarded worker mutates run documents. Commands preserve pagination,

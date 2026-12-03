@@ -42,6 +42,12 @@ export async function dailyDiscoveryAction(input, user) {
     try {
       acquired = await lock(c, 'daily-discovery');
       if (!acquired) throw new Error('每日计划正在处理，请稍后重试');
+      const previous = await read(PLAN, c);
+      if (previous?.consolidatedTo)
+        throw new Error('每日发现已并入趋势采集 / 每日监测，请在统一计划中修改');
+      const unified = await read('keyword-trends:plan', c);
+      if (plan.enabled && unified?.enabled && unified.relatedSources?.some((s) => ['products', 'ads'].includes(s)))
+        throw new Error('趋势每日计划已包含商品或广告，请在统一入口合并，避免重复采集');
       await putDocument(
         'workspace_documents',
         PLAN,

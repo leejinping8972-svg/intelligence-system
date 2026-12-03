@@ -7,6 +7,7 @@ export interface KeywordResearchInput {
   accessKey: string;
   apiUrl: string;
   batch?: string;
+  conceptTask?: string;
   directionDescription?: string;
   seeds: string[];
   markets: Market[];

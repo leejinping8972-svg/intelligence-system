@@ -117,8 +117,11 @@ export function validateJob(value) {
   const existingRecords = value.existingRecords?.map(cleanKeyword);
   const rawLimit = value.limit;
   const input = {
-    ...(typeof value.batch === 'string' && normalizeTerm(value.batch)
-      ? { batch: normalizeTerm(value.batch).slice(0, 100) }
+    ...(typeof value.conceptTask === 'string' && normalizeTerm(value.conceptTask)
+      ? { conceptTask: normalizeTerm(value.conceptTask).slice(0, 100) }
+      : {}),
+    ...(typeof (value.batch || value.conceptTask) === 'string' && normalizeTerm(value.batch || value.conceptTask)
+      ? { batch: normalizeTerm(value.batch || value.conceptTask).slice(0, 100) }
       : {}),
     ...(typeof value.directionDescription === 'string' && normalizeTerm(value.directionDescription)
       ? { directionDescription: normalizeTerm(value.directionDescription).slice(0, 1000) }

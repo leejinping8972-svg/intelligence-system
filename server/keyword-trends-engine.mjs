@@ -1,4 +1,5 @@
 /* eslint-disable unicorn/no-await-expression-member -- Document IO follows the existing monitor-store convention. */
+import { dailyConsolidationPending } from './daily-plan-consolidation.mjs';
 import {
   buildTrendWork,
   currentTrendPlan,
@@ -100,6 +101,7 @@ export async function enqueueTrendWork(
       )
     )
       continue;
+    if (trigger === 'manual' && work.trigger === 'daily') work.trigger = 'manual';
     if (!parentJobId) delete work.researchParents;
     else if (work.researchParents)
       work.researchParents = [
@@ -211,6 +213,7 @@ export async function trendAction(input, user, io) {
     ...input.plan,
     enabled: false,
   });
+  if (!plan.sources.length) throw new Error('手动趋势采集请至少选择一个趋势来源');
   const all = await io.keywords();
   const words = ids.map((id) => all.find((w) => w.id === id));
   if (
@@ -230,10 +233,12 @@ export async function advanceTrendQueue(io) {
   const runName = `${P}run:${day}`;
   const savedPlan = await db.read(`${P}plan`);
   const plan = currentTrendPlan(savedPlan);
+  const consolidationPending = await dailyConsolidationPending(db, now);
   // Never catch up missed paid runs, nor create work from legacy research jobs.
   const time = new Date(now + 8 * 3_600_000).toISOString().slice(11, 16);
   if (
     plan?.enabled &&
+    !consolidationPending &&
     time >= plan.time &&
     !(await db.read(`${P}scheduled:${day}`))
   ) {
@@ -256,7 +261,7 @@ export async function advanceTrendQueue(io) {
   }
   const run = await db.read(runName);
   if (!run) return;
-  const entry = run.work.find((w) => w.status === 'pending');
+  const entry = run.work.find((w) => w.status === 'pending' && (!consolidationPending || w.trigger !== 'daily'));
   if (!entry) return;
   const finish = async (status, reason) => {
     Object.assign(entry, { status, reason, at: new Date(now).toISOString() });

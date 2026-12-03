@@ -29,9 +29,11 @@ import {
 import { cloudRequest, cloudWorkspace } from '../cloud-workspace';
 import { loadSocialTrends, socialTrends } from '../keyword-social-trends';
 import { session } from '../session';
+import { prepareDailyDiscoveryMerge, type LegacyDailyPlan } from '../daily-discovery-merge';
+import DailyDiscoveryPlan from './DailyDiscoveryPlan.vue';
 import MonitorConfigPanel from './MonitorConfigPanel.vue';
 
-const props = defineProps<{ ids: string[]; visibleIds?: string[]; embedded?: boolean }>();
+const props = defineProps<{ ids: string[]; visibleIds?: string[]; embedded?: boolean; initialOpen?: boolean }>();
 const emit = defineEmits<{ saved: [] }>();
 const router = useRouter();
 const relatedRun = ref<TrendSnapshot['relatedRun']>(null);
@@ -40,6 +42,12 @@ const marketLabels: Record<string, string> = { US: '美国', MX: '墨西哥', VN
 const acknowledged = ref(false);
 const busy = ref(false);
 const loaded = ref(false);
+const legacyPlan = ref<LegacyDailyPlan>();
+const legacyError = ref('');
+const legacyLoading = ref(false);
+const showLegacyRecords = ref(false);
+const consolidating = ref(false);
+const consolidation = ref<{ effectiveDay: string }>();
 const open = ref(Boolean(props.embedded));
 const run = ref<TrendSnapshot['run']>(null);
 const requiresReview = ref(false);
@@ -55,6 +63,7 @@ const plan = reactive<TrendPlan>({
   relatedProducts: 10,
   relatedAdPages: 1,
   relatedAds: 20,
+  relatedAdStatus: 'ACTIVE',
   relatedSites: 5,
 });
 const sources = [
@@ -99,6 +108,7 @@ async function refresh(reset = false) {
     run.value = value.run;
     relatedRun.value = value.relatedRun || null;
     requiresReview.value = value.requiresPlanReview === true;
+    consolidation.value = value.dailyConsolidation || undefined;
     if (reset || !loaded.value) {
       Object.assign(plan, value.plan);
       acknowledged.value = false;
@@ -111,6 +121,7 @@ async function refresh(reset = false) {
 function activate() {
   active = true;
   void refresh();
+  if (props.embedded || props.initialOpen) void show();
   if (!timer)
     timer = setInterval(() => {
       if (!busy.value) void refresh();
@@ -130,11 +141,32 @@ watch(
   () => cloudWorkspace.ready,
   (ready) => {
     if (ready && active) void refresh();
+    if (ready && open.value) void loadLegacy();
   },
 );
 async function show() {
   open.value = true;
-  await refresh(true);
+  consolidating.value = false;
+  await Promise.all([refresh(true), loadLegacy()]);
+}
+watch(() => props.initialOpen, (value) => { if (value) void show(); });
+async function loadLegacy() {
+  if (!cloudWorkspace.ready || legacyLoading.value) return;
+  legacyLoading.value = true;
+  try {
+    legacyPlan.value = (await cloudRequest<{ plan: LegacyDailyPlan }>('server_daily_discovery_status')).plan;
+    legacyError.value = '';
+  } catch (cause) {
+    legacyError.value = cause instanceof Error ? cause.message : '原每日发现计划读取失败';
+  } finally {
+    legacyLoading.value = false;
+  }
+}
+function loadLegacySettings() {
+  if (!legacyPlan.value || legacyPlan.value.consolidatedTo) return;
+  Object.assign(plan, prepareDailyDiscoveryMerge(plan, legacyPlan.value));
+  consolidating.value = true;
+  acknowledged.value = false;
 }
 async function submit(kind: 'collect' | 'save') {
   busy.value = true;
@@ -149,11 +181,18 @@ async function submit(kind: 'collect' | 'save') {
     } else {
       await cloudRequest('server_keyword_trends_save', {
         plan: { ...plan, budgetAcknowledged: acknowledged.value },
+        ...(consolidating.value ? {
+          consolidateDailyDiscovery: true,
+          dailyDiscoveryVersion: legacyPlan.value?.updatedAt || '',
+        } : {}),
       });
       message.success(
-        plan.enabled ? '已保存入选关键词每日监测计划' : '每日监测计划已暂停',
+        consolidating.value ? '每日发现已合并，统一自动计划次日生效' : plan.enabled ? '已保存入选关键词每日监测计划' : '每日监测计划已暂停',
       );
+      consolidating.value = false;
+      await loadLegacy();
     }
+    acknowledged.value = false;
     await refresh();
     if (kind === 'save') emit('saved');
   } catch (e) {
@@ -194,8 +233,29 @@ async function submit(kind: 'collect' | 'save') {
       show-icon
       message="旧版每日计划不再自动执行，请确认历史回查预算并保存新方案。旧请求不会重放。"
     />
+    <Alert v-if="legacyError" type="error" show-icon :message="legacyError">
+      <template #description><Button :loading="legacyLoading" @click="loadLegacy">重试读取原每日发现计划</Button></template>
+    </Alert>
+    <Alert
+      v-if="legacyPlan?.updatedAt && !legacyPlan.consolidatedTo"
+      :type="legacyPlan.enabled ? 'warning' : 'info'"
+      show-icon
+      :message="`原每日发现计划${legacyPlan.enabled ? '仍在启用' : '已暂停'}，商品和广告发现已纳入下方每日关联采集`"
+      description="可载入原设置，核对时间、市场、商品来源和数量后保存合并。合并会暂停原计划，当日未排队步骤停止，已排队任务继续；统一自动计划次日生效，历史记录保留。"
+    >
+      <template #action><Button :disabled="!admin || busy || !loaded" @click="loadLegacySettings">载入原每日发现设置</Button></template>
+    </Alert>
+    <Alert v-if="consolidating" type="info" show-icon message="已载入设置，尚未保存合并；请核对下方配置并重新确认额度。"
+      description="市场和商品来源会合并为统一范围，所选来源覆盖全部所选市场；执行时间、广告状态和数量使用原每日发现设置。原趋势计划未启用时，载入设置不会新增趋势来源。" />
+    <Alert
+      v-if="consolidation"
+      type="info"
+      show-icon
+      :message="`每日发现已合并，统一自动计划从 ${consolidation.effectiveDay} 起生效`"
+      description="当日已排队任务继续，未排队步骤停止。手动采集仍需明确勾选关键词和确认额度。"
+    />
     <Form layout="vertical" class="trend-plan-form">
-      <Form.Item label="采集来源">
+      <Form.Item label="趋势采集来源（每日只做关联发现时可留空）">
         <Select
           v-model:value="plan.sources"
           mode="multiple"
@@ -301,6 +361,12 @@ async function submit(kind: 'collect' | 'save') {
         </Form.Item>
       </template>
       <div v-if="plan.relatedSources.includes('ads')" class="trend-plan-grid">
+        <Form.Item label="广告投放状态">
+          <Select v-model:value="plan.relatedAdStatus" :disabled="!admin || busy" :options="[
+            { label: '仅正在投放', value: 'ACTIVE' },
+            { label: '全部状态（含历史广告）', value: 'ALL' },
+          ]" aria-label="广告投放状态" />
+        </Form.Item>
         <Form.Item label="每词广告查询页数">
           <InputNumber v-model:value="plan.relatedAdPages" :min="1" :max="10" :disabled="!admin || busy" />
         </Form.Item>
@@ -312,8 +378,9 @@ async function submit(kind: 'collect' | 'save') {
         <InputNumber v-model:value="plan.relatedSites" :min="1" :max="10" :disabled="!admin || busy" />
       </Form.Item>
       <p class="hci-subtle">
-        每日按以上市场的全部已入选关键词执行，与表格勾选无关。广告采集正在投放的广告及落地站，独立站通过 Brave 搜索与官网核验；结果关联回原关键词。
+        每日按以上市场的全部已入选关键词执行，与表格勾选无关。广告按所选投放状态采集并关联落地站，独立站通过 Brave 搜索与官网核验；结果关联回原关键词。
         商品来源按市场支持范围执行，TikTok 非美国覆盖可能有限。数量均为上限，商品资料整理可能使用模型额度。
+        每日计划可只选择关联采集，趋势来源留空时不会自动采集四平台趋势。
         新增关联采集需勾选并保存；当日范围首次执行后固定，后续配置次日生效。未提交的历史步骤跨日跳过。
       </p>
       <Button
@@ -323,14 +390,18 @@ async function submit(kind: 'collect' | 'save') {
           !loaded ||
           (plan.relatedSources.includes('products') && !plan.productProviders.length) ||
           (plan.enabled && !acknowledged) ||
-          !plan.sources.length ||
+          (!plan.sources.length && !plan.relatedSources.length) ||
           !plan.markets.length
         "
         @click="submit('save')"
       >
-        保存每日计划
+        {{ consolidating ? '保存并合并每日计划' : '保存每日计划' }}
       </Button>
     </Form>
+    <Button type="link" @click="showLegacyRecords = !showLegacyRecords">
+      {{ showLegacyRecords ? '收起' : '查看' }}原每日发现设置与执行记录
+    </Button>
+    <DailyDiscoveryPlan v-if="showLegacyRecords" :key="legacyPlan?.updatedAt" embedded read-only />
     <template v-if="relatedRun">
       <p>{{ relatedRun.day }} 关联采集：{{ relatedRun.selectedCount }} 个入选词，共 {{ relatedRun.total }} 项，待提交 {{ relatedRun.pending }} 项。</p>
       <Table

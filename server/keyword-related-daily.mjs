@@ -1,4 +1,5 @@
 import { dailyRequestId } from './daily-discovery-domain.mjs';
+import { dailyConsolidationPending } from './daily-plan-consolidation.mjs';
 import {
   currentTrendPlan,
   trendDay,
@@ -64,7 +65,7 @@ export function relatedSubmission(run, entry) {
       maxAds: p.relatedAds,
       maxSites: p.relatedSites,
       includeSearchSites: false,
-      adStatus: 'ACTIVE',
+      adStatus: p.relatedAdStatus || 'ACTIVE',
     };
   return {
     requestId: entry.requestId,
@@ -92,6 +93,7 @@ export async function advanceRelatedDaily(io) {
   const { db, now = Date.now() } = io;
   const day = trendDay(now);
   const plan = currentTrendPlan(await db.read('keyword-trends:plan'));
+  const consolidationPending = await dailyConsolidationPending(db, now);
   let run = await io.latestRelatedRun();
   if (run) {
     const before = JSON.stringify(run);
@@ -123,6 +125,8 @@ export async function advanceRelatedDaily(io) {
       const reason =
         run.day !== day
           ? '已跨日，不自动补跑历史采集'
+          : consolidationPending
+            ? '每日计划已合并，当日未排队步骤停止，统一计划次日生效'
           : !plan.enabled
             ? '每日计划已暂停'
             : !plan.relatedSources.includes(entry.kind)
@@ -139,12 +143,12 @@ export async function advanceRelatedDaily(io) {
   }
   const time = new Date(now + 8 * 3_600_000).toISOString().slice(11, 16);
   if (!run || run.day !== day) {
-    if (!plan.enabled || !plan.relatedSources.length || time < plan.time)
+    if (consolidationPending || !plan.enabled || !plan.relatedSources.length || time < plan.time)
       return;
     run = buildRelatedRun(plan, await io.keywords(), now);
     await db.write(RELATED_RUN + day, run);
   }
-  if (!plan.enabled || run.day !== day) return;
+  if (consolidationPending || !plan.enabled || run.day !== day) return;
   const entry = run.work.find(
     (e) => e.status === 'pending' && (!e.retryAt || e.retryAt <= now),
   );

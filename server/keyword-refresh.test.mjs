@@ -182,7 +182,7 @@ test('SQL persistence keeps one canonical row and stable ID across reruns, impor
   const save = createKeywordSaver({ pool, sql: (pg) => pg });
   try {
     await db.exec(
-      'CREATE TABLE research_keywords(natural_key text PRIMARY KEY,data jsonb NOT NULL,updated_at timestamptz DEFAULT now())',
+      'CREATE TABLE research_keywords(natural_key text PRIMARY KEY,data jsonb NOT NULL,updated_at timestamptz DEFAULT now()); CREATE TABLE workspace_documents(name text PRIMARY KEY,value jsonb NOT NULL)',
     );
     const original = await save(
       keyword({

@@ -20,10 +20,11 @@ import { cloudRequest, syncCloudWorkspace } from '../cloud-workspace';
 import { session } from '../session';
 import MonitorConfigPanel from './MonitorConfigPanel.vue';
 
-const props = defineProps<{ embedded?: boolean }>();
+const props = defineProps<{ embedded?: boolean; readOnly?: boolean }>();
 const emit = defineEmits<{ saved: [] }>();
 
 interface Plan {
+  consolidatedTo?: string;
   enabled: boolean;
   time: string;
   markets: string[];
@@ -71,7 +72,7 @@ const form = reactive<Plan>({
   perKeyword: 10,
   semrushUnitBudget: 0,
 });
-const canEdit = computed(() => session.user?.role === 'admin');
+const canEdit = computed(() => session.user?.role === 'admin' && !props.readOnly && !form.consolidatedTo);
 const statusLabel: Record<string, string> = {
   pending: '等待排队',
   queued: '已排队',
@@ -173,6 +174,19 @@ async function save() {
     @cancel="close"
   >
     <Alert v-if="error" type="error" :message="error" show-icon role="alert" />
+    <Alert
+      v-if="form.consolidatedTo"
+      type="info"
+      show-icon
+      message="每日发现已合并到趋势采集 / 每日监测，此处保留原配置与执行记录。"
+    />
+    <Button
+      v-if="!readOnly"
+      type="link"
+      @click="close(); router.push({ path: '/selected-keywords', query: { dailyPlan: 'merge' } })"
+    >
+      前往趋势采集 / 每日监测管理与合并
+    </Button>
     <p class="hci-subtle">
       北京时间每天执行；自动读取所选市场的全部入选词，不受当前页面勾选、搜索或分页影响。当前计划范围有
       {{ selectedCount }} 个入选词。
@@ -247,13 +261,13 @@ async function save() {
         message="每日只做广告和商品发现，保留来源与新旧判断；商品详情/销量趋势通过商品库另行补全。"
         description="按每词商品数、广告数与页数执行，每日轮换词序。越南自动排除Sorftime。当天已开始的批次使用启动时的设置，修改从下一批生效；暂停会停止尚未排队的步骤。错过时间则当日恢复后执行一次，不补跑往日。"
       />
-      <Form.Item v-if="form.enabled" style="margin-top: 16px">
+      <Form.Item v-if="form.enabled && canEdit" style="margin-top: 16px">
         <Checkbox v-model:checked="acknowledged">
           我确认每日自动采集会消耗已配置来源的额度，并按所选数量与页数运行
         </Checkbox>
       </Form.Item>
     </Form>
-    <p v-if="!canEdit" class="hci-subtle">仅管理员可以修改每日计划。</p>
+    <p v-if="!canEdit" class="hci-subtle">原计划配置仅供查看；统一计划请在趋势采集 / 每日监测中管理。</p>
     <template #footer>
       <div class="daily-actions">
         <Button v-if="!embedded" @click="close">关闭</Button>

@@ -2,12 +2,13 @@ import {BATCH_SETTINGS, batchRecord} from './collection-batch-domain.mjs';
 import {conceptMemberKey} from './concept-members.mjs';
 import { conceptMonitorRows } from './concept-monitor-domain.mjs';
 import { CONCEPT_TASKS, conceptTaskRows } from './concept-monitor-tasks.mjs';
+import { conceptKeywordMembership } from './concept-keyword-management.mjs';
 import { shanghaiDay } from './collection-time.mjs';
 import { weekStart } from './weekly-summary-domain.mjs';
 import { statisticsRefreshSchedule } from './workspace-statistics.mjs';
 
 const KIND = 'concept-monitor';
-const VERSION = 4;
+const VERSION = 5;
 const CATCHUP_INTERVAL_MS = 5 * 60_000;
 const MARKER = 'read:concept-monitor-version';
 const snapshotKey = (market) => `read:statistics:${KIND}:${market}:all`;
@@ -64,6 +65,14 @@ export function createConceptMonitor({ pool, sql, putDocument }) {
         cursor = rows.at(-1).id;
       }
     }
+    const membership = conceptKeywordMembership(settings);
+    const addedIds = [...new Set([...membership.values()].flatMap((item) => [...item.addIds]))];
+    if (addedIds.length) {
+      const idField = sql("data->>'id'", "JSON_UNQUOTE(JSON_EXTRACT(data,'$.id'))");
+      const selected = await connection.query(`SELECT data FROM research_keywords WHERE ${idField} IN (${addedIds.map((_, index) => `$${index + 1}`).join(',')})`, addedIds);
+      const known = new Set(state.keywords.map((record) => record.id));
+      for (const row of selected.rows) if (!known.has(row.data.id)) state.keywords.push(batchRecord('keywords', row.data, settings?.aliases));
+    }
     const metadata = {
       generatedAt: new Date(now).toISOString(),
       day: shanghaiDay(now),
@@ -85,7 +94,7 @@ export function createConceptMonitor({ pool, sql, putDocument }) {
       const members = [];
       const rows = conceptMonitorRows(scoped, now, (batch, groups) => {
         for (const [kind, value] of Object.entries(groups)) members.push([conceptMemberKey(market, batch, kind), value]);
-      });
+      }, membership);
       for (const [key, value] of members) await putDocument('workspace_documents', key, value, false, connection);
       await connection.query(
         'DELETE FROM workspace_statistic_rows WHERE kind=$1 AND market=$2 AND variant=$3',

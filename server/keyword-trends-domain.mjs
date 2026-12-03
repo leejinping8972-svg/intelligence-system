@@ -29,7 +29,7 @@ export function validateTrendPlan(input) {
   ]) {
     if (
       !Array.isArray(p[key]) ||
-      p[key].length === 0 ||
+      (key === 'markets' && p[key].length === 0) ||
       p[key].some((v) => !allowed.includes(v))
     )
       throw new Error('请选择有效的趋势来源和市场');
@@ -42,6 +42,8 @@ export function validateTrendPlan(input) {
       throw new Error('采集预算或分页上限无效');
   }
   validateRelatedPlan(p);
+  if (!p.sources.length && !p.relatedSources.length)
+    throw new Error('请至少选择一个趋势来源或每日关联采集类型');
   if (p.enabled && input.budgetAcknowledged !== true)
     throw new Error('启用每日采集前请确认来源额度预算');
   return Object.fromEntries(

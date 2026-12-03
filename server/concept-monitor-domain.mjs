@@ -23,7 +23,7 @@ const firstTime = (kind, row) =>
 
 // Follow saved identities only. Do not infer links from similar terms/domains,
 // or propagate backwards through a shared site into unrelated keywords.
-export function conceptMonitorRows(state, now = Date.now(), onMembers) {
+export function conceptMonitorRows(state, now = Date.now(), onMembers, keywordMembership = new Map()) {
   const records = Object.fromEntries(
     kinds.map((kind) => [
       kind,
@@ -75,6 +75,13 @@ export function conceptMonitorRows(state, now = Date.now(), onMembers) {
       for (const id of row.keywordIds || [])
         add(group, 'keywords', records.keywords.get(id), row.market);
     }
+  for (const [name, membership] of keywordMembership) {
+    if (!batches.has(batchName(name)) && ![...membership.addIds].some((id) => records.keywords.has(id))) continue;
+    const group = batch(name);
+    if (!group) continue;
+    for (const id of membership.addIds) add(group, 'keywords', records.keywords.get(id));
+    for (const id of membership.removeIds) group.members.keywords.delete(id);
+  }
   const day = shanghaiDay(now);
   const week = weekStart(day);
   return [...batches.values()]
