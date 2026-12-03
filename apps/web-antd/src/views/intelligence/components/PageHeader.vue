@@ -17,12 +17,15 @@ const props = withDefaults(
     title: string;
     description: string;
     showMarket?: boolean;
+    showSyncStatus?: boolean;
     mode?: 'legacy' | 'monitor' | 'paged' | 'tasks';
   }>(),
-  { showMarket: true },
+  { showMarket: true, showSyncStatus: true },
 );
 const route = useRoute();
-const tabs = computed(() => workspaceTabs(route.path, !serverMode || session.user?.role === 'admin'));
+const tabs = computed(() =>
+  workspaceTabs(route.path, !serverMode || session.user?.role === 'admin'),
+);
 watch(
   () => [route.path, props.mode] as const,
   ([path, mode]) => {
@@ -74,11 +77,17 @@ watch(
     首次访问服务器：请在「数据源与设置」填写原研究访问码，再开始使用云端业务数据。
     <RouterLink to="/settings">前往设置</RouterLink>
   </div>
-  <div v-else-if="cloudWorkspace.error" class="hci-demo-note" role="alert">
+  <div
+    v-else-if="showSyncStatus && cloudWorkspace.error"
+    class="hci-demo-note"
+    role="alert"
+  >
     云端同步尚未完成：{{ cloudWorkspace.error }}。本机缓存仍保留。
   </div>
   <div
-    v-else-if="cloudWorkspace.syncing && !cloudWorkspace.ready"
+    v-else-if="
+      showSyncStatus && cloudWorkspace.syncing && !cloudWorkspace.ready
+    "
     class="hci-demo-note"
     role="status"
     aria-live="polite"
@@ -86,7 +95,31 @@ watch(
     正在读取最新数据；如有上次成功内容会继续显示，不会先清空再刷新。
   </div>
   <nav v-if="tabs.length" class="workspace-tabs" aria-label="页面视图">
-    <RouterLink v-for="tab in tabs" :key="tab.path" :to="{ path: tab.path, query: route.query.market ? { market: route.query.market } : {} }" :class="{ 'is-active': route.path === tab.path }">{{ tab.title }}</RouterLink>
+    <RouterLink
+      v-for="tab in tabs"
+      :key="tab.path"
+      :to="{
+        path: tab.path,
+        query: route.query.market ? { market: route.query.market } : {},
+      }"
+      :class="{ 'is-active': route.path === tab.path }"
+      >{{ tab.title }}</RouterLink
+    >
+    <div v-if="$slots['tabs-extra']" class="workspace-tab-extra">
+      <slot name="tabs-extra"></slot>
+    </div>
   </nav>
   <RepeatResearchDialog />
 </template>
+
+<style scoped>
+.workspace-tab-extra {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+  color: var(--hci-muted);
+  font-size: 12px;
+  text-align: right;
+}
+</style>

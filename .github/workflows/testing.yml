@@ -51,7 +51,9 @@ jobs:
       - name: Radar evidence classification and scoring (synthetic data)
         run: node --test server/radar-evidence.test.mjs server/workspace-statistics.test.mjs
       - name: Concept monitor persisted batch summaries (synthetic data)
-        run: node --test server/concept-monitor.test.mjs server/collection-batches.test.mjs server/advisory-lock-wait.test.mjs server/product-collection-filter.test.mjs
+        run: |
+          node --test --test-concurrency=1 server/concept-monitor-tasks.test.mjs server/concept-monitor.test.mjs server/collection-batches.test.mjs server/advisory-lock-wait.test.mjs server/product-collection-filter.test.mjs server/keyword-submit.test.mjs
+          pnpm exec vitest run tests/concept-monitor-refresh.test.ts tests/cloud-workspace.test.ts tests/workspace-navigation.test.ts
       - name: Concept seed topic and fixed output rules (mocked model, no paid calls)
         run: |
           node --test server/concept-seed-provider.test.mjs

@@ -85,6 +85,27 @@ async function setup() {
   return cloud;
 }
 describe('workspace delta synchronization', () => {
+  it('announces a submitted research before the background workspace sync completes', async () => {
+    const cloud = await setup();
+    mock.request.mockImplementation(async (action) => {
+      if (action === 'server_submit')
+        return { jobId: 'new-concept', tasks: [] };
+      return new Promise(() => {});
+    });
+    await cloud.submitCloudResearch({
+      apiUrl: '/api',
+      accessKey: 'synthetic-only',
+      batch: '即时研究',
+      seeds: ['protein'],
+      markets: ['US'],
+      sources: ['google_autocomplete'],
+      depth: 1,
+      limit: 0,
+    });
+    expect(cloud.cloudWorkspace.taskRevision).toBe('submitted:new-concept');
+    expect(cloud.cloudWorkspace.submitting).toBe(false);
+    expect(mock.state.keywords).toHaveLength(1);
+  });
   it('shares an awaited request, sends revisions, and preserves unchanged object identity', async () => {
     const cloud = await setup();
     const product = mock.state.products[0];
