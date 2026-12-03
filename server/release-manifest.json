@@ -1,42 +1,50 @@
 {
-  "title": "修复商品监控修改定时时间后不调度与取消任务不能手动重建",
-  "sourceSha": "7eea3c7a8e8b6aaea550f719ab7d0196e5b920eb",
+  "title": "情报总览布局调整与概念监控任务管理",
+  "sourceSha": "65b3c100b7e492a6042fcc8fca1918b4f6f62f12",
   "featureShas": [
-    "c450d8fbadc615b619044a6fd3e18ac75e60b2f9",
-    "7eea3c7a8e8b6aaea550f719ab7d0196e5b920eb"
+    "65b3c100b7e492a6042fcc8fca1918b4f6f62f12"
   ],
   "files": [
-    "apps/web-antd/src/views/intelligence/components/ProductWatchPanel.vue",
-    "server/PRODUCT-WATCH-REPLACEMENT.md",
-    "server/product-watch-cancelled-run.test.mjs",
-    "server/product-watch-schedule.test.mjs",
-    "server/product-watch-store.mjs",
-    "tests/product-watch-run.test.ts"
+    "apps/web-antd/src/views/intelligence/cloud-workspace.ts",
+    "apps/web-antd/src/views/intelligence/components/ConceptMonitorDashboard.vue",
+    "apps/web-antd/src/views/intelligence/components/PageHeader.vue",
+    "apps/web-antd/src/views/intelligence/navigation.ts",
+    "apps/web-antd/src/views/intelligence/overview.vue",
+    "apps/web-antd/src/views/intelligence/statistics-queries.ts",
+    "server/CONCEPT-MONITOR-TASKS.md",
+    "server/collection-batches.mjs",
+    "server/concept-monitor-tasks.mjs",
+    "server/concept-monitor-tasks.test.mjs",
+    "server/concept-monitor.mjs",
+    "server/index.mjs",
+    "server/keyword-submit.mjs",
+    "tests/cloud-workspace.test.ts",
+    "tests/concept-monitor-refresh.test.ts"
   ],
   "changes": [
-    "实际修改时间或启用状态后按新计划和北京时间日期创建任务；重复保存、重复检查和重启不重复创建，手动提前执行与定时共用当日计划身份",
-    "取消后的今日任务可手动创建独立新轮次，保留旧任务和账本；活动任务或未知请求阻止新轮次时显示原因，其他市场继续调度",
-    "新任务可重试当天失败观察，成功观察复用；当前同日旧取消任务及到点前保存时间的明确证据场景使用确定兼容版本，避免今日旧标记误跳过"
+    "移除总览同步提示、全局待审核页签和看板底部说明，数据更新时间右移，按钮与搜索框等高",
+    "新概念研究与队列接收同事务登记，零结果立即出现在看板；修复旧请求和缓存覆盖刷新结果",
+    "管理员可修改任务名称或从看板移除任务，保留关联资料、历史、账本、检查点与后台任务"
   ],
   "verification": {
     "status": "skipped-by-user",
     "ci": "not-awaited",
-    "note": "发布重复测试/类型/lint/回归/界面验收/验证构建及CI等待按用户要求跳过；冻结候选正式前端/API镜像各生成一次",
+    "note": "按用户要求跳过发布重复测试、类型、lint、回归、界面验收、验证构建与CI等待；同候选正式前端与API镜像各生成一次",
     "development": {
-      "serverTests": "29/29 Node/PGlite passed; serialized after local memory pressure during an initial parallel attempt",
-      "frontendTests": "5/5 passed",
+      "serverTests": "26/26 passed; expanded new task scenarios subsequently passed 2/2",
+      "frontendTests": "45/45 passed, including 3 refresh race regressions",
       "webTypecheck": "passed",
-      "frontendBuild": "passed, isolated uiqa, 8491 modules",
-      "apiBundle": "passed, isolated output",
-      "coreLint": "passed with explicit minimal config; 4 files, 96 rules, zero diagnostics",
-      "format": "passed after Oxfmt",
+      "frontendBuild": "passed; isolated uiqa; 8494 modules",
+      "apiBundle": "passed; isolated output",
+      "coreLint": "passed; explicit minimal correctness configuration; 12 files, 100 rules, zero diagnostics",
+      "format": "6 selected component/new test/module files passed Oxfmt",
       "commitlint": "passed with project scope",
-      "configuredProjectLint": "not run",
       "syntaxAndDiff": "passed",
-      "commitHooks": "disabled with LEFTHOOK=0",
+      "browser": "9 groups passed; 1440px desktop and 390px mobile; no page errors or unexpected external requests; local icon fixtures",
+      "fullRepositoryTestsAndProjectLint": "not run",
       "mysqlCI": "not run",
-      "productionBrowserAcceptance": "not performed",
-      "evidence": "_worktrees/product-watch-cancelled-run-20261125/.artifacts/delivery.json"
+      "commitHooks": "disabled with LEFTHOOK=0 to avoid repository-wide fixes",
+      "evidence": "_worktrees/overview-concept-management-20261203/.artifacts/delivery.json"
     }
   },
   "database": {
@@ -49,11 +57,12 @@
   "queue": {
     "oldJournalsPreserved": true,
     "unknownRequestsNeverReplayed": true,
-    "scheduleRecovery": "Normal runner may create the already configured and due watch once after queue protection is released. No manual production run is invoked for deployment acceptance."
+    "historicalPartialRequests": 5,
+    "note": "Existing product-watch unknown requests can continue blocking same-market scheduling; deployment does not resume them."
   },
   "paidCallsManuallyTriggeredForRelease": 0,
   "operator": "Codex",
-  "id": "20261125085815-94ef0b24",
-  "builtAt": "2026-11-25T08:58:15.617Z",
-  "sourceDigest": "94ef0b24d704edf8b682da44829bfe964d997a12008a25f5735eeb2a22fe4c5b"
+  "id": "20261203083618-1f79d33c",
+  "builtAt": "2026-12-03T08:36:18.831Z",
+  "sourceDigest": "1f79d33c2f9aef185adf571385467dcb66a17bf55a4569a6bbe545c585d3638a"
 }
