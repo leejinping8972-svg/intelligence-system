@@ -126,7 +126,7 @@ const workspaceReads = createWorkspaceReads({
 });
 const keywordViewsAction = createKeywordViewsAction({ pool });
 const conceptTaskManagement = createConceptTaskManagement({ pool, sql, putDocument, lock, unlock, requireAdmin });
-const conceptKeywordManagement = createConceptKeywordManagement({ pool });
+const conceptKeywordManagement = createConceptKeywordManagement({ pool, sql });
 let readTimer;
 async function refreshWorkspaceReads() {
   const more = !maintenance && (await workspaceReads.refresh());

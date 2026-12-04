@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onActivated, ref, watch } from 'vue';
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  ref,
+  watch,
+} from 'vue';
 import { RouterLink } from 'vue-router';
 
 import { useMediaQuery } from '@vueuse/core';
@@ -20,6 +27,7 @@ import type { Keyword } from '../data';
 import { state } from '../data';
 import { adminRequest, serverMode, session } from '../session';
 import { useStatistics } from '../statistics-queries';
+import { createReadRequestScope } from '../read-request-scope';
 import CollectionTime from './CollectionTime.vue';
 
 interface ConceptRow {
@@ -68,20 +76,22 @@ const managementError = ref('');
 const managing = ref(false);
 const keywordSearch = ref('');
 const keywordPage = ref(1);
-const keywordRows = ref<Keyword[]>([]);
+const keywordPageSize = ref(20);
+type ManagedKeyword = Pick<Keyword, 'id' | 'term' | 'termZh' | 'market'>;
+const keywordRows = ref<ManagedKeyword[]>([]);
 const keywordTotal = ref(0);
 const keywordLoading = ref(false);
 const keywordReady = ref(false);
 const keywordError = ref('');
 const keywordConflict = ref(false);
-const originalKeywords = ref<Keyword[]>([]);
-const chosenKeywords = ref<Keyword[]>([]);
+const originalKeywords = ref<ManagedKeyword[]>([]);
+const chosenKeywords = ref<ManagedKeyword[]>([]);
 const linkedKeywordSearch = ref('');
 const linkedKeywordPage = ref(1);
 const selectedLinkedKeywordIds = ref<string[]>([]);
 const keywordPickerOpen = ref(false);
 const keywordPickerTrigger = ref<{ $el: HTMLElement } | null>(null);
-const pickedKeywords = ref<Keyword[]>([]);
+const pickedKeywords = ref<ManagedKeyword[]>([]);
 const filteredLinkedKeywords = computed(() => {
   const search = linkedKeywordSearch.value.trim().toLocaleLowerCase();
   return chosenKeywords.value.filter(
@@ -103,7 +113,7 @@ const linkedKeywordSelection = computed(() => ({
 const pickerKeywordSelection = computed(() => ({
   selectedRowKeys: pickedKeywords.value.map((keyword) => keyword.id),
   preserveSelectedRowKeys: true,
-  onChange: (keys: (string | number)[], rows: Keyword[]) => {
+  onChange: (keys: (string | number)[], rows: ManagedKeyword[]) => {
     const selected = new Set(keys.map(String));
     const records = new Map(
       [...pickedKeywords.value, ...rows].map((keyword) => [
@@ -116,7 +126,7 @@ const pickerKeywordSelection = computed(() => ({
         selected.has(keyword.id) && !chosenKeywordIds.value.has(keyword.id),
     );
   },
-  getCheckboxProps: (keyword: Keyword) => ({
+  getCheckboxProps: (keyword: ManagedKeyword) => ({
     disabled:
       managing.value ||
       !keywordReady.value ||
@@ -125,6 +135,12 @@ const pickerKeywordSelection = computed(() => ({
   }),
 }));
 let keywordRequest = 0;
+const keywordReads = createReadRequestScope();
+function cancelKeywordRead() {
+  keywordRequest++;
+  keywordReads.cancel();
+  keywordLoading.value = false;
+}
 const addedKeywordIds = computed(() => {
   const original = new Set(originalKeywords.value.map((item) => item.id));
   return chosenKeywords.value
@@ -152,7 +168,8 @@ const keywordColumns = [
   { title: '操作', key: 'action', width: 72 },
 ];
 async function loadManagementKeywords(initial = false) {
-  if (keywordConflict.value) return;
+  if (keywordConflict.value || !managementOpen.value) return;
+  const signal = keywordReads.begin();
   const request = ++keywordRequest;
   const batch = managementBatch.value;
   const account = managementAccount.value;
@@ -160,17 +177,23 @@ async function loadManagementKeywords(initial = false) {
   keywordError.value = '';
   try {
     const result = await adminRequest<{
-      rows: Keyword[];
+      rows: ManagedKeyword[];
       total: number;
       page: number;
-      selectedKeywords: Keyword[];
+      selectedKeywords?: ManagedKeyword[];
       revision: number;
-    }>('server_concept_task_keywords', {
-      batch,
-      search: keywordSearch.value,
-      page: keywordPage.value,
-      pageSize: 8,
-    });
+    }>(
+      'server_concept_task_keywords',
+      {
+        batch,
+        search: keywordSearch.value,
+        page: keywordPage.value,
+        pageSize: keywordPageSize.value,
+        includeSelected: initial,
+      },
+      30_000,
+      signal,
+    );
     if (
       request !== keywordRequest ||
       !managementOpen.value ||
@@ -178,6 +201,8 @@ async function loadManagementKeywords(initial = false) {
     )
       return;
     if (initial) {
+      if (!Array.isArray(result.selectedKeywords))
+        throw new Error('关键词关联名单读取失败，请重试');
       originalKeywords.value = result.selectedKeywords;
       chosenKeywords.value = [...result.selectedKeywords];
       managementRevision.value = result.revision;
@@ -192,6 +217,11 @@ async function loadManagementKeywords(initial = false) {
     keywordPage.value = result.page;
   } catch (cause) {
     if (
+      signal.aborted ||
+      (cause instanceof Error && cause.name === 'AbortError')
+    )
+      return;
+    if (
       request === keywordRequest &&
       managementOpen.value &&
       session.user?.id === account
@@ -204,14 +234,26 @@ async function loadManagementKeywords(initial = false) {
   }
 }
 function searchManagementKeywords() {
+  if (!keywordPickerOpen.value) return;
   keywordPage.value = 1;
   void loadManagementKeywords(!keywordReady.value);
+}
+function changeKeywordPage(pagination: {
+  current?: number;
+  pageSize?: number;
+}) {
+  const size = pagination.pageSize || keywordPageSize.value;
+  keywordPage.value =
+    size === keywordPageSize.value ? pagination.current || 1 : 1;
+  keywordPageSize.value = size;
+  void loadManagementKeywords();
 }
 function openKeywordPicker() {
   if (managing.value || !keywordReady.value || keywordConflict.value) return;
   pickedKeywords.value = [];
   keywordSearch.value = '';
   keywordPage.value = 1;
+  keywordRows.value = [];
   keywordPickerOpen.value = true;
   void loadManagementKeywords();
 }
@@ -262,6 +304,7 @@ const selectedRevision = ref(0);
 const mergeRequestId = ref('');
 function openManagement(batch: string, mode: 'edit' | 'delete') {
   if (!canMerge.value || merging.value || managing.value) return;
+  cancelKeywordRead();
   managementBatch.value = batch;
   managementTarget.value = batch;
   managementMode.value = mode;
@@ -270,6 +313,7 @@ function openManagement(batch: string, mode: 'edit' | 'delete') {
   managementError.value = '';
   keywordSearch.value = '';
   keywordPage.value = 1;
+  keywordPageSize.value = 20;
   keywordRows.value = [];
   originalKeywords.value = [];
   chosenKeywords.value = [];
@@ -428,11 +472,33 @@ watch([search, () => state.market], () => {
 });
 watch(managementOpen, (open) => {
   if (!open) {
-    keywordRequest++;
-    keywordLoading.value = false;
+    cancelKeywordRead();
     keywordPickerOpen.value = false;
     pickedKeywords.value = [];
   }
+});
+watch(keywordPickerOpen, (open) => {
+  if (!open) {
+    cancelKeywordRead();
+    keywordRows.value = [];
+  }
+});
+watch(
+  keywordSearch,
+  () => {
+    if (!keywordPickerOpen.value || keywordConflict.value) return;
+    keywordPage.value = 1;
+    cancelKeywordRead();
+    keywordReads.schedule(
+      () => void loadManagementKeywords(!keywordReady.value),
+    );
+  },
+  { flush: 'sync' },
+);
+onBeforeUnmount(cancelKeywordRead);
+onDeactivated(() => {
+  cancelKeywordRead();
+  managementOpen.value = false;
 });
 watch(linkedKeywordSearch, () => {
   linkedKeywordPage.value = 1;
@@ -854,6 +920,7 @@ function change(
         </template>
       </Alert>
       <Table
+        class="concept-keyword-picker-table"
         row-key="id"
         size="small"
         :columns="keywordColumns.slice(0, 2)"
@@ -862,19 +929,16 @@ function change(
         :loading="keywordLoading"
         :pagination="{
           current: keywordPage,
-          pageSize: 8,
+          pageSize: keywordPageSize,
           total: keywordTotal,
-          showSizeChanger: false,
-          hideOnSinglePage: true,
+          showSizeChanger: true,
+          pageSizeOptions: ['20', '50', '100'],
+          hideOnSinglePage: false,
+          showLessItems: true,
           showTotal: (total: number) => `共 ${total} 个关键词`,
         }"
         :scroll="{ y: 320 }"
-        @change="
-          (pagination) => {
-            keywordPage = pagination.current || 1;
-            loadManagementKeywords();
-          }
-        "
+        @change="changeKeywordPage"
       >
         <template #bodyCell="{ column, record }">
           <div v-if="column.key === 'term'" class="concept-keyword-name">
@@ -1047,6 +1111,20 @@ function change(
   min-width: 0;
 }
 @media (max-width: 640px) {
+  .concept-keyword-picker-table :deep(.ant-pagination) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 8px;
+  }
+  .concept-keyword-picker-table :deep(.ant-pagination-total-text) {
+    flex: 1 0 100%;
+    margin-right: 0;
+  }
+  .concept-keyword-picker-table :deep(.ant-pagination-options) {
+    display: inline-flex;
+    margin-left: 0;
+  }
   .concept-monitor-head {
     align-items: stretch;
     flex-direction: column;

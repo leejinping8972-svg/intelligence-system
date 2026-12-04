@@ -56,14 +56,15 @@ async function fixture() {
       return { query: (...args) => pool.query(...args), release() {} };
     },
   };
-  await db.exec(`CREATE TABLE workspace_documents(name text PRIMARY KEY,value jsonb NOT NULL);
+  await db.exec(`CREATE TABLE workspace_documents(name text PRIMARY KEY,value jsonb NOT NULL,revision integer DEFAULT 1);
+    CREATE TABLE workspace_read_versions(collection text PRIMARY KEY,revision bigint DEFAULT 0);
     CREATE TABLE workspace_read_rows(collection text,id text,payload jsonb,source_key text,PRIMARY KEY(collection,id));
     CREATE TABLE workspace_statistic_rows(kind text,market text,variant text,position integer,subtype text,payload jsonb,PRIMARY KEY(kind,market,variant,position));
     CREATE TABLE research_keywords(natural_key text PRIMARY KEY,data jsonb NOT NULL,updated_at timestamptz DEFAULT now());
     CREATE TABLE research_jobs(id text PRIMARY KEY,request_id text UNIQUE,input jsonb,checkpoint jsonb NOT NULL DEFAULT '{}',status text DEFAULT 'queued',cancelled boolean DEFAULT false,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());`);
   const putDocument = (_table, name, value, _importOnly, connection = pool) =>
     connection.query(
-      'INSERT INTO workspace_documents(name,value) VALUES($1,$2) ON CONFLICT(name) DO UPDATE SET value=EXCLUDED.value',
+      'INSERT INTO workspace_documents(name,value) VALUES($1,$2) ON CONFLICT(name) DO UPDATE SET value=EXCLUDED.value,revision=workspace_documents.revision+1',
       [name, value],
     );
   const options = {
@@ -147,6 +148,7 @@ test('atomic rename and keyword edits persist across rebuilds without changing l
     await createConceptMonitor(f.options).rebuild(f.pool, 'before');
     const choices = await keywords.action({
       action: 'server_concept_task_keywords',
+      includeSelected: true,
       batch: 'Task A',
       search: 'keyword',
       page: 2,
@@ -218,6 +220,7 @@ test('atomic rename and keyword edits persist across rebuilds without changing l
       (
         await keywords.action({
           action: 'server_concept_task_keywords',
+          includeSelected: true,
           batch: 'Task changed',
         })
       ).selectedKeywords.map((record) => record.id),
@@ -384,6 +387,7 @@ test('merging concepts retains the union of visible keyword associations and res
       (
         await keywords.action({
           action: 'server_concept_task_keywords',
+          includeSelected: true,
           batch: 'Combined',
         })
       ).selectedKeywords

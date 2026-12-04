@@ -4,7 +4,9 @@
 
 `server_concept_seed_match {keywords:string[]}` 返回 `{keywords,existingKeywords}`。匹配范围为整个真实关键词库，包含所有市场，不使用浏览器当前页或旧的10000条快照上限；身份复用已有 `keywordIdentity`，包含NFKC、大小写、空白、连字符及已知计数名词单复数归一化。AI建议、手工编辑及提交前均可调用；接收任务时重新过滤，响应 `filteredKeywords`，全部重复时拒绝任务并提示通过概念编辑关联已有词。无模糊语义或中文译名推断。
 
-`server_concept_task_keywords {batch,search?,page?,pageSize?}` 返回全库分页 `rows,total,page,pageSize`、该概念全部 `selectedKeywords` 及 `revision`。搜索名称、中文、种子、任务和市场；分页不截断已关联名单。`server_concept_task_update` 在原有 `{batch,target,expectedRevision}` 上增加 `addKeywordIds`、`removeKeywordIds` 差量，和名称一起原子保存。管理员权限、版本冲突和已删关键词校验保留。
+`server_concept_task_keywords {batch,search?,page?,pageSize?,includeSelected?}` 在权威关键词表执行筛选、计数与SQL分页，返回轻字段 `rows,total,page,pageSize,revision`；默认20条、上限100条，界面支持20/50/100条切换。搜索名称、中文、种子、任务和市场，字面百分号/下划线被转义。新版界面初次请求显式 `includeSelected:true`，取得该概念全部轻字段 `selectedKeywords`，不受当前搜索和分页限制；后续翻页/搜索明确发送false，响应省略该字段且前端保留关联草稿。为兼容已打开的旧页面，请求未带该标记时仍返回轻名单。`server_concept_task_update` 在原有 `{batch,target,expectedRevision}` 上增加 `addKeywordIds`、`removeKeywordIds` 差量，和名称一起原子保存。管理员权限、版本冲突和已删关键词校验保留。
+
+列表在SQL端仅提取id、名称、中文、市场、种子、任务、数据类型，不读取完整趋势历史/证据JSON；种子查重仅提取词名，仍覆盖全部市场。概念合并的关联并集也仅提取关系/日期字段。重查询最多2个同时执行、最多32个排队，相同条件仅共享在途工作；每次请求先以独立2并发/32排队的轻量队列读取关键词/投影版本与设置/任务登记标量修订，将版本纳入共享键，新修订不会继承旧请求。完成或失败结果不缓存。超过队列容量返回可重试503，不触发采集或重放请求。
 
 任务编辑只展示已关联名单，支持即时筛选关键词、中文名称或市场、多选及批量移除；跨页和切换筛选保留已选项，批量操作前显示完整选择数量。点击“添加关键词”打开独立选词弹窗，支持全库搜索和跨页多选，已关联词不可重复选入。选词弹窗取消丢弃本次选择，确认仅写入编辑草稿；任务编辑的“保存”才提交关联差量，取消编辑不写入。版本冲突保留草稿并要求重新打开，避免覆盖其他人的修改。
 
