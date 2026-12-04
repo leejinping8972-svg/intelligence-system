@@ -52,7 +52,7 @@ jobs:
         run: node --test server/radar-evidence.test.mjs server/workspace-statistics.test.mjs
       - name: Concept monitor persisted batch summaries (synthetic data)
         run: |
-          node --test --test-concurrency=1 server/concept-monitor-tasks.test.mjs server/concept-monitor.test.mjs server/collection-batches.test.mjs server/advisory-lock-wait.test.mjs server/product-collection-filter.test.mjs server/keyword-submit.test.mjs
+          node --test --test-concurrency=1 server/concept-monitor-tasks.test.mjs server/concept-monitor.test.mjs server/concept-monitor-domain.test.mjs server/concept-monitor-memory.test.mjs server/collection-batches.test.mjs server/advisory-lock-wait.test.mjs server/product-collection-filter.test.mjs server/keyword-submit.test.mjs
           pnpm exec vitest run tests/concept-monitor-refresh.test.ts tests/cloud-workspace.test.ts tests/workspace-navigation.test.ts
       - name: Concept seed topic and fixed output rules (mocked model, no paid calls)
         run: |
@@ -66,8 +66,8 @@ jobs:
           pnpm exec vitest run tests/semrush-quota.test.ts
       - name: Usage filters and page keyword labels (synthetic data)
         run: |
-          node --test server/product-keyword-links.test.mjs
-          pnpm exec vitest run tests/source-usage-filters.test.ts tests/product-keyword-links.test.ts apps/web-antd/src/views/intelligence/__tests__/source-usage-load.test.ts
+          node --test server/product-keyword-links.test.mjs server/site-keyword-links.test.mjs
+          pnpm exec vitest run tests/source-usage-filters.test.ts tests/product-keyword-links.test.ts tests/site-keyword-labels.test.ts apps/web-antd/src/views/intelligence/__tests__/source-usage-load.test.ts
       - name: Product watch scheduling and cancelled manual replacement (synthetic data)
         run: |
           node --test --test-concurrency=1 server/product-watch-cancelled-run.test.mjs server/product-watch-schedule.test.mjs server/product-watch-defaults.test.mjs server/product-watch.integration.test.mjs

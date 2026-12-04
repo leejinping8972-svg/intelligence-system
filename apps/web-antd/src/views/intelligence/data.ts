@@ -329,6 +329,7 @@ export interface SiteAssessment {
   }[];
 }
 export interface Site {
+  linkedKeywords?: { id: string; term: string; termZh: string; market: Market }[];
   sourceKeywordLinks?: { domain: string; siteId: string; keywordIds: string[]; terms: string[] }[];
   categoryEvidence?: string[];
   brandZh?: string;

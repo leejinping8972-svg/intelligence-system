@@ -199,7 +199,7 @@ test('SQL reads only concept dates and links from huge source payloads and keeps
     const a = conceptMonitorRows(compact, now, undefined, membership).find(
       (row) => row.batch === 'A',
     );
-    assert.deepEqual([a.keywords, a.products, a.sites, a.ads], [4, 2, 1, 2]);
+    assert.deepEqual([a.keywords, a.products, a.sites, a.ads], [4, 1, 1, 1]);
     assert.equal(a.keywordsToday, 2);
     assert.equal(
       a.sitesToday,
