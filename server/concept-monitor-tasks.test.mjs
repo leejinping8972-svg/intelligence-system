@@ -334,3 +334,270 @@ test('alias groups keep visible tasks visible and respect hidden tasks without a
     [3, 0],
   );
 });
+
+test('hiding a task bypasses a busy index and preserves published data across markets and later rebuilds', async () => {
+  const db = new PGlite();
+  const statements = [];
+  const writes = [];
+  let locks = 0;
+  let unlocks = 0;
+  let failRegistry = false;
+  const pool = {
+    query(statement, values = []) {
+      statements.push(statement);
+      return db.query(
+        statement,
+        values.map((value) =>
+          value && typeof value === 'object' ? JSON.stringify(value) : value,
+        ),
+      );
+    },
+    async connect() {
+      return { query: (...args) => pool.query(...args), release() {} };
+    },
+  };
+  const putDocument = (_table, name, value, _importOnly, connection = pool) => {
+    writes.push(name);
+    if (failRegistry && name === CONCEPT_TASKS)
+      throw Error('synthetic registry failure');
+    return connection.query(
+      'INSERT INTO workspace_documents(name,value) VALUES($1,$2) ON CONFLICT(name) DO UPDATE SET value=EXCLUDED.value',
+      [name, value],
+    );
+  };
+  const options = {
+    pool,
+    sql: (pg) => pg,
+    putDocument,
+    lock: async () => { locks++; return false; },
+    unlock: async () => { unlocks++; },
+    requireAdmin(user) {
+      if (user?.role !== 'admin') throw Error('admin required');
+    },
+  };
+  const management = createConceptTaskManagement(options);
+  const monitor = createConceptMonitor(options);
+  const document = async (name) =>
+    (await pool.query('SELECT value FROM workspace_documents WHERE name=$1', [name]))
+      .rows[0]?.value;
+  const snapshot = async () => ({
+    documents: (await pool.query('SELECT name,value FROM workspace_documents ORDER BY name')).rows,
+    summaries: (await pool.query('SELECT * FROM workspace_statistic_rows ORDER BY market,position')).rows,
+    sources: (await pool.query('SELECT * FROM workspace_read_rows ORDER BY id')).rows,
+    jobs: (await pool.query('SELECT * FROM research_jobs ORDER BY id')).rows,
+  });
+  const hide = {
+    action: 'server_concept_task_delete',
+    batch: 'Old name',
+    expectedRevision: 7,
+  };
+  try {
+    await db.exec(`CREATE TABLE workspace_documents(name text PRIMARY KEY,value jsonb NOT NULL);
+      CREATE TABLE workspace_read_rows(collection text,id text,payload jsonb,source_key text,PRIMARY KEY(collection,id));
+      CREATE TABLE workspace_statistic_rows(kind text,market text,variant text,position integer,subtype text,payload jsonb,PRIMARY KEY(kind,market,variant,position));
+      CREATE TABLE research_keywords(natural_key text PRIMARY KEY,data jsonb NOT NULL);
+      CREATE TABLE research_jobs(id text PRIMARY KEY,status text,input jsonb);`);
+    await putDocument('', BATCH_SETTINGS, {
+      revision: 7,
+      aliases: { 'Old name': 'Current name' },
+      keywordMembership: { 'Current name': { addIds: [], removeIds: [] } },
+      history: [{ operation: 'synthetic-previous-event' }],
+    });
+    await putDocument('', CONCEPT_TASKS, {
+      tasks: [
+        { batch: 'Old name', markets: ['US'], hidden: false, createdAt: '2026-12-01T01:00:00Z' },
+        { batch: 'Current name', markets: ['VN'], hidden: false, createdAt: '2026-12-02T01:00:00Z' },
+        { batch: 'Keep task', markets: ['MX'], hidden: false, createdAt: '2026-12-03T01:00:00Z' },
+      ],
+    });
+    for (const [id, market, batch] of [
+      ['keyword-us', 'US', 'Old name'],
+      ['keyword-vn', 'VN', 'Current name'],
+      ['keyword-mx', 'MX', 'Keep task'],
+    ])
+      await pool.query(
+        'INSERT INTO workspace_read_rows(collection,id,payload) VALUES($1,$2,$3)',
+        ['keywords', id, { id, market, batch, collectedAt: '2026-12-01T01:00:00Z' }],
+      );
+    await pool.query('INSERT INTO research_jobs VALUES($1,$2,$3)', [
+      'queued-original', 'queued', { batch: 'Old name', markets: ['US', 'VN'] },
+    ]);
+    await pool.query('BEGIN');
+    await monitor.rebuild(pool, 'before-hide');
+    await pool.query('COMMIT');
+    const before = await snapshot();
+    const marker = await document('read:concept-monitor-version');
+    assert.equal((await monitor.read({ market: 'US' })).total, 1);
+    assert.equal((await monitor.read({ market: 'VN' })).total, 1);
+
+    await assert.rejects(management.action(hide, { role: 'researcher' }), /admin required/);
+    assert.deepEqual(await snapshot(), before, 'unauthorized deletion writes nothing');
+    await assert.rejects(
+      management.action({ ...hide, expectedRevision: 6 }, admin),
+      /发生变化/,
+    );
+    assert.deepEqual(await snapshot(), before, 'stale revision writes nothing');
+
+    failRegistry = true;
+    await assert.rejects(management.action(hide, admin), /synthetic registry failure/);
+    failRegistry = false;
+    assert.deepEqual(await snapshot(), before, 'registry failure rolls back settings and visibility together');
+
+    writes.length = 0;
+    const start = statements.length;
+    const result = await management.action(hide, admin);
+    assert.deepEqual(result, { batch: 'Current name', revision: 8 });
+    assert.equal(locks, 0, 'deletion never asks the busy background index for its global lock');
+    assert.equal(unlocks, 0);
+    assert.deepEqual(writes, [BATCH_SETTINGS, CONCEPT_TASKS], 'only durable task metadata changes');
+    assert.ok(statements.slice(start).some((statement) => statement.endsWith('FOR UPDATE')),
+      'task metadata still uses the existing row lock');
+    assert.ok(statements.slice(start).every((statement) =>
+      !/^(?:INSERT INTO|UPDATE|DELETE FROM) (?:workspace_statistic_rows|workspace_read_rows|research_keywords|research_jobs)\b/.test(statement)),
+    'deletion does not modify summaries, source records, or jobs');
+    const after = await snapshot();
+    assert.deepEqual(after.summaries, before.summaries);
+    assert.deepEqual(after.sources, before.sources);
+    assert.deepEqual(after.jobs, before.jobs);
+    assert.deepEqual(
+      after.documents.filter((row) => row.name.startsWith('read:')),
+      before.documents.filter((row) => row.name.startsWith('read:')),
+      'summary snapshots, membership documents, and rebuild marker are unchanged',
+    );
+    assert.deepEqual(await document('read:concept-monitor-version'), marker);
+    assert.deepEqual((await document(BATCH_SETTINGS)).aliases, { 'Old name': 'Current name' });
+    assert.deepEqual((await document(BATCH_SETTINGS)).keywordMembership,
+      { 'Current name': { addIds: [], removeIds: [] } });
+    assert.equal((await document(BATCH_SETTINGS)).history.at(-1).operation, 'hide');
+    assert.deepEqual((await document(CONCEPT_TASKS)).tasks.filter((task) => task.hidden).map((task) => task.batch), ['Current name']);
+    for (const market of ['ALL', 'US', 'MX', 'VN']) {
+      const read = await monitor.read({ market });
+      assert.ok(read.rows.every((row) => !['Old name', 'Current name'].includes(row.batch)));
+      assert.equal(read.snapshot.batchRevision, 8);
+    }
+    assert.equal((await monitor.read({ market: 'MX' })).rows[0].batch, 'Keep task');
+
+    await assert.rejects(
+      management.action({ ...hide, action: 'server_concept_task_update', target: 'Next name', expectedRevision: 8 }, admin),
+      /后台索引正在更新/,
+    );
+    assert.equal(locks, 1, 'editing retains the index lock requirement');
+    assert.equal(unlocks, 0, 'failed acquisition never releases another worker\'s lock');
+    assert.deepEqual(await snapshot(), after);
+    await assert.rejects(
+      management.action({ ...hide, batch: 'Keep task' }, admin), /发生变化/,
+    );
+    assert.deepEqual(await snapshot(), after, 'a later stale delete cannot hide a different task');
+
+    // The next scheduled rebuild can republish raw groups while the tombstone remains authoritative.
+    await putDocument('', 'read:concept-monitor-version', { version: 0 });
+    await pool.query('BEGIN');
+    await createConceptMonitor(options).rebuild(pool, 'after-hide');
+    await pool.query('COMMIT');
+    assert.ok((await pool.query("SELECT payload FROM workspace_statistic_rows WHERE kind='concept-monitor' AND market='ALL'"))
+      .rows.some((row) => row.payload.batch === 'Current name'), 'the rebuilt source group still exists');
+    for (const market of ['ALL', 'US', 'MX', 'VN'])
+      assert.equal((await createConceptMonitor(options).read({ market, search: 'Current name' })).total, 0,
+        'fresh processes and later publications respect the durable hidden canonical task');
+    assert.equal((await monitor.read({ market: 'MX' })).rows[0].batch, 'Keep task');
+  } finally {
+    await db.close();
+  }
+});
+
+test('registration with an older submission snapshot preserves a newly hidden task and other registrations', async () => {
+  const db = new PGlite();
+  const mysqlInitializers = [];
+  const pool = {
+    query(statement, values = []) {
+      return db.query(statement, values.map((value) =>
+        value && typeof value === 'object' ? JSON.stringify(value) : value));
+    },
+    async connect() {
+      return { query: (...args) => pool.query(...args), release() {} };
+    },
+  };
+  const putDocument = (_table, name, value, _importOnly, connection = pool) =>
+    connection.query(
+      'INSERT INTO workspace_documents(name,value) VALUES($1,$2) ON CONFLICT(name) DO UPDATE SET value=EXCLUDED.value',
+      [name, value],
+    );
+  const management = createConceptTaskManagement({
+    pool,
+    sql(pg, mysql) {
+      mysqlInitializers.push(mysql);
+      return pg;
+    },
+    putDocument,
+    lock: async () => assert.fail('metadata-only work must not acquire the index lock'),
+    unlock: async () => assert.fail('metadata-only work must not release the index lock'),
+    requireAdmin(user) {
+      if (user?.role !== 'admin') throw Error('admin required');
+    },
+  });
+  const document = async (name) =>
+    (await pool.query('SELECT value FROM workspace_documents WHERE name=$1', [name])).rows[0]?.value;
+  try {
+    await db.exec(`CREATE TABLE workspace_documents(name text PRIMARY KEY,value jsonb NOT NULL);
+      CREATE TABLE workspace_statistic_rows(kind text,market text,variant text,position integer,payload jsonb);`);
+    await putDocument('', BATCH_SETTINGS, {
+      revision: 3,
+      aliases: {},
+      history: [{ operation: 'previous-event' }],
+    });
+    const task = (batch) => ({
+      batch, markets: ['US'], hidden: false, createdAt: '2026-12-01T01:00:00Z',
+    });
+    await putDocument('', CONCEPT_TASKS, { tasks: [task('Hide task'), task('Keep task')] });
+    const oldRegistry = await document(CONCEPT_TASKS);
+    await management.action({
+      action: 'server_concept_task_delete', batch: 'Hide task', expectedRevision: 3,
+    }, admin);
+    const deletedSettings = await document(BATCH_SETTINGS);
+    assert.equal((await document(CONCEPT_TASKS)).tasks.find((item) => item.batch === 'Hide task').hidden, true);
+
+    // Emulate a MySQL submission whose earlier seed/resolve reads established an old
+    // repeatable-read view. Current locking reads still see the committed deletion.
+    // PGlite itself is single-connection here; this is not a MySQL concurrency test.
+    const submission = {
+      query(statement, values = []) {
+        if (statement === 'SELECT value FROM workspace_documents WHERE name=$1' && values[0] === CONCEPT_TASKS)
+          return Promise.resolve({ rows: [{ value: structuredClone(oldRegistry) }] });
+        return pool.query(statement, values);
+      },
+    };
+    await pool.query('BEGIN');
+    assert.equal((await submission.query('SELECT value FROM workspace_documents WHERE name=$1', [CONCEPT_TASKS]))
+      .rows[0].value.tasks.find((item) => item.batch === 'Hide task').hidden, false,
+    'the simulated old submission view really still contains the visible task');
+    await assert.rejects(management.register({
+      batch: 'Hide task', conceptTask: 'Hide task', markets: ['US'],
+    }, { created_at: '2026-12-04T01:00:00Z' }, submission), /已被移除或不存在/);
+    await pool.query('ROLLBACK');
+
+    await pool.query('BEGIN');
+    await management.register({ batch: 'New task', markets: ['VN'] }, {
+      checkpoint: { submittedAt: '2026-12-04T01:00:00Z' },
+    }, submission);
+    await pool.query('COMMIT');
+    const registry = await document(CONCEPT_TASKS);
+    assert.equal(registry.tasks.find((item) => item.batch === 'Hide task').hidden, true,
+      'registration cannot replace the current tombstone with its earlier snapshot');
+    assert.deepEqual(registry.tasks.find((item) => item.batch === 'Keep task'), task('Keep task'));
+    assert.deepEqual(registry.tasks.find((item) => item.batch === 'New task'), {
+      batch: 'New task', markets: ['VN'], hidden: false, createdAt: '2026-12-04T01:00:00Z',
+    });
+    assert.deepEqual(conceptTaskRows([], registry, deletedSettings, 'ALL').map((item) => item.batch), ['Keep task', 'New task']);
+    assert.deepEqual(await document(BATCH_SETTINGS), deletedSettings,
+      'registration initialization preserves the existing settings value and revision');
+    // Inspect the alternate SQL dialect only; actual InnoDB locking is not exercised.
+    assert.ok(mysqlInitializers.length > 0);
+    for (const statement of mysqlInitializers) {
+      assert.match(statement, /ON DUPLICATE KEY UPDATE/);
+      assert.doesNotMatch(statement.split('ON DUPLICATE KEY UPDATE')[1], /\b(?:value|revision)\s*=/i,
+        'taking the MySQL initialization lock must not reset persisted settings');
+    }
+  } finally {
+    await db.close();
+  }
+});
