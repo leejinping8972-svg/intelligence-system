@@ -1,55 +1,47 @@
 {
-  "title": "关键词20/50/100真分页与内存峰值优化",
-  "sourceSha": "8847046c4258c92b7315281dd51e4f2cbeccbe63",
+  "title": "概念任务删除不再被后台索引阻塞",
+  "sourceSha": "ef534662a0df801c10df36c21345ae96924978cb",
   "featureShas": [
-    "8847046c4258c92b7315281dd51e4f2cbeccbe63"
+    "ef534662a0df801c10df36c21345ae96924978cb"
   ],
   "files": [
-    "apps/web-antd/src/views/intelligence/components/ConceptMonitorDashboard.vue",
-    "apps/web-antd/src/views/intelligence/read-request-scope.ts",
-    "server/CONCEPT-KEYWORD-MANAGEMENT.md",
-    "server/CONCEPT-MONITOR.md",
-    "server/collection-batches.mjs",
-    "server/concept-keyword-management.mjs",
-    "server/concept-keyword-management.test.mjs",
-    "server/concept-keyword-memory.test.mjs",
-    "server/concept-keyword-pagination.test.mjs",
-    "server/concept-keyword-queries.mjs",
-    "server/concept-monitor-domain.mjs",
-    "server/concept-monitor-memory.test.mjs",
-    "server/concept-monitor-pressure.fixture.mjs",
-    "server/concept-monitor-records.mjs",
-    "server/concept-monitor.mjs",
-    "server/index.mjs",
-    "tests/read-request-scope.test.ts"
+    "server/CONCEPT-MONITOR-TASKS.md",
+    "server/concept-monitor-tasks.mjs",
+    "server/concept-monitor-tasks.test.mjs"
   ],
   "changes": [
-    "关键词弹窗数据库直接筛选分页，默认20条并支持20/50/100切换，仅提取轻字段且首次载入已关联名单",
-    "搜索防抖和只读请求取消，保留跨页选择与冲突草稿，小屏分页大小可见，兼容未刷新的旧页面",
-    "读接口按修订隔离在途共享，有界并发和队列；种子查重与概念合并仅读必要字段",
-    "后台汇总仅提取日期和ID关系，仅补缺失成员；逐组写成员快照并串行处理市场，保持统计与事务口径"
+    "删除只更新持久隐藏登记、修订与历史，索引更新期间仍可操作且不触发重建",
+    "所有市场读取叠加隐藏状态，后续索引汇总及重启保持隐藏，保留关联资料和已接受的采集任务",
+    "设置及登记统一锁序、MySQL排他初始化与当前读，避免并发提交的旧快照覆盖已删除状态"
   ],
   "verification": {
     "status": "skipped-by-user",
     "ci": "not-awaited",
-    "note": "发布阶段重复测试/类型/lint/回归/界面验收/验证构建与CI等待按用户策略跳过，同SHA正式前端与API镜像各一次",
+    "note": "发布重复测试/类型/lint/回归/界面验收/验证构建和CI等待按用户策略跳过；正式前端/API镜像同候选各生成一次",
     "development": {
-      "keywordManagementAndMerge": "23/23 passed",
-      "keywordExpansionAndRecovery": "11/11 passed; overlapping combinations",
-      "finalPaginationAndRevision": "5/5 passed including four controlled in-flight revision changes",
-      "backgroundMemoryAndMonitor": "7/7 passed",
-      "backgroundManagementAndTasks": "6/6 passed; overlaps earlier combinations",
-      "baselineEquivalence": "180 synthetic fixtures x 4 markets = 720 cases; rows and all member IDs equal",
-      "frontend": "7/7 passed",
-      "typecheck": "full Web passed",
-      "developmentBuild": "passed after final protocol and mobile pagination changes",
-      "apiBundle": "passed after final revision isolation change",
-      "browser": "5 groups passed; 20/50/100, retained selections, 3 actual aborted reads, debounce, conflict drafts, 390px size controls, shrinking last page and saved delta; zero page errors or unexpected external requests",
-      "coreLint": "15 changed code files, 100 correctness rules, zero diagnostics",
-      "syntax": "12 backend JavaScript files passed",
-      "diffAndCommitlint": "passed",
-      "fullRepositoryAndCI": "not run",
-      "mysqlRuntime": "dialect/parameter checks only in development; production entry check scheduled after deployment"
+      "relatedNodeTests": {
+        "passed": 37,
+        "failed": 0,
+        "log": ".artifacts/final-tests.log"
+      },
+      "baselineRegression": {
+        "failedAsExpected": true,
+        "error": "后台索引正在更新，请稍后重试",
+        "log": ".artifacts/baseline-regression.log"
+      },
+      "apiBundle": {
+        "passed": true,
+        "output": "D:/Project_Code/Intelligence_System/_builds/concept-task-delete-20261204-api/index.js",
+        "log": ".artifacts/api.log"
+      },
+      "syntax": true,
+      "diffCheck": true,
+      "coreLint": {
+        "passed": true,
+        "files": 2,
+        "rules": 57,
+        "log": ".artifacts/core-lint-result.json"
+      }
     }
   },
   "database": {
@@ -58,45 +50,22 @@
     "startupMigration": false,
     "backup": "skipped-by-user-policy-no-schema-change",
     "consistencyStatus": "skipped-by-user",
-    "derivedIndex": "Existing workspace v9 / concept v6 unchanged; no business migration or backfill"
-  },
-  "memory": {
-    "oldSpaceMiB": 512,
-    "containerMiB": 768,
-    "resourceChange": false,
-    "reason": "Code reduces retained payloads; synthetic combined pressure fits current limits",
-    "evidence": {
-      "limitMiB": 512,
-      "rawKeywordJsonBytes": 310477786,
-      "keywords": 2500,
-      "simultaneousPickerRequests": 24,
-      "backgroundRelationRows": 80000,
-      "marketsPublished": 4,
-      "summaryMemberChecks": 240,
-      "memberCountsMatch": true,
-      "maxResponseBytes": 377267,
-      "peakHeapMiB": 87.52758026123047,
-      "peakRssMiB": 356.51171875,
-      "samples": 1437,
-      "peakHeavyQueries": 2,
-      "peakMetadataQueries": 2,
-      "scope": "Synthetic SQL keyword fixture and projected background driver interleaved in one 512MiB V8 child; real heavy JSON SQL projection covered by PGlite tests. Not a production profile."
-    }
+    "derivedIndex": "workspace v9 / concept v6 unchanged; no reset, migration or business backfill"
   },
   "queue": {
     "oldJournalsPreserved": true,
     "unknownRequestsNeverReplayed": true,
     "historicalPartialRequests": 5,
-    "note": "Exact prior partial unknown request identities and budgets/checkpoints retained; no task replay"
+    "note": "Preserve exact historical unknown request identities, budgets and checkpoints; block new or changed unknown requests"
   },
   "limitations": [
-    "Large production MySQL latency and live memory require post-deployment observation; synthetic pressure cannot guarantee every unrelated worker memory path.",
-    "Completed read results are not cached; only version-scoped in-flight requests share work.",
-    "Client cancellation prevents stale UI updates but does not replace server concurrency limits."
+    "PGlite and simulated busy lock/stale snapshot; real MySQL concurrent sessions not exercised",
+    "No frontend source changes; no frontend build or browser regression required",
+    "Full repository tests, full project lint and CI not run"
   ],
   "paidCallsManuallyTriggeredForRelease": 0,
   "operator": "Codex",
-  "id": "20261204043851-d8d02f0a",
-  "builtAt": "2026-12-04T04:38:51.027Z",
-  "sourceDigest": "d8d02f0acbf7c39bdebbef5f4b5a47c58f322ce1cffcd7aa126a1bf0199f9804"
+  "id": "20261204074711-6c4167cd",
+  "builtAt": "2026-12-04T07:47:11.464Z",
+  "sourceDigest": "6c4167cd7e58d8ead14476eae006817d5729abe850e6e6ca211ebefc9acb82a6"
 }
