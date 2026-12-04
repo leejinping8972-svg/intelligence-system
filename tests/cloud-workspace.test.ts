@@ -779,4 +779,61 @@ describe('confirmed keyword review saves', () => {
     }
     expect(mock.request.mock.calls.some(([action]) => action === 'server_cancel')).toBe(false);
   });
+  it('accepts confirmed removal of cached historical spellings without uploading stale selected choices', async () => {
+    const cloud = await ready(3);
+    cloud.applyWorkspaceRecords('keywords', mock.state.keywords.map((record: any, index: number) => ({
+      ...record,
+      term: index === 0 ? 'peptide' : 'peptides',
+      market: index === 2 ? 'MX' : 'US',
+      reviewStatus: 'selected',
+      productIds: [`product-${index}`],
+      favorite: true,
+    })));
+    mock.request.mockImplementation(async (action) => action === 'server_patch_keywords'
+      ? { saved: true, reviewUpdates: [
+          { id: 'review-0', reviewStatus: 'pending' },
+          { id: 'review-1', reviewStatus: 'pending' },
+        ] }
+      : { entries: [], revisions: { published: 'qa' }, active: 0, generatedAt: 'now', indexing: false });
+
+    await cloud.saveKeywordReviews(['review-0'], 'pending');
+    expect(mock.state.keywords.map((record: any) => record.reviewStatus)).toEqual(['pending', 'pending', 'selected']);
+    expect(mock.state.keywords[1].favorite).toBe(true);
+    expect(mock.state.keywords[1].productIds).toEqual(['product-1']);
+    await cloud.syncCloudWorkspace();
+    expect(mock.request.mock.calls.filter(([action]) => action === 'server_patch_keywords')).toHaveLength(1);
+  });
+  it('keeps a concurrent favorite edit without reselecting a removed historical spelling', async () => {
+    const cloud = await ready(2);
+    cloud.applyWorkspaceRecords('keywords', mock.state.keywords.map((record: any) => ({
+      ...record, reviewStatus: 'selected', favorite: false,
+    })));
+    let finishSave!: (value: unknown) => void;
+    let first = true;
+    mock.request.mockImplementation(async (action) => {
+      if (action === 'server_patch_keywords') {
+        if (first) {
+          first = false;
+          return new Promise((resolve) => { finishSave = resolve; });
+        }
+        return { saved: true };
+      }
+      return { entries: [], revisions: { published: 'qa' }, active: 0, generatedAt: 'now', indexing: false };
+    });
+    const saving = cloud.saveKeywordReviews(['review-0'], 'pending');
+    await vi.waitFor(() => expect(finishSave).toBeTypeOf('function'));
+    mock.state.keywords[1].favorite = true;
+    await nextTick();
+    finishSave({ saved: true, reviewUpdates: [
+      { id: 'review-0', reviewStatus: 'pending' },
+      { id: 'review-1', reviewStatus: 'pending' },
+    ] });
+    await saving;
+    await cloud.syncCloudWorkspace();
+    expect(mock.state.keywords[1].favorite).toBe(true);
+    expect(mock.state.keywords[1].reviewStatus).toBe('pending');
+    const updates = mock.request.mock.calls.filter(([action]) => action === 'server_patch_keywords').flatMap(([, input]) => input.updates);
+    const favoriteSave = updates.find((update: any) => update.id === 'review-1');
+    expect(favoriteSave.patch).toMatchObject({ favorite: true, reviewStatus: 'pending' });
+  });
 });

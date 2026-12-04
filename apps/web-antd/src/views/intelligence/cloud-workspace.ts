@@ -413,6 +413,33 @@ export async function saveKeywordReviews(
     await flushWorkspaceChanges();
   }
 }
+interface KeywordPatchResult {
+  reviewUpdates?: Array<{
+    id: string;
+    reviewStatus: 'excluded' | 'pending' | 'selected';
+  }>;
+}
+function applyConfirmedKeywordReviews(result: KeywordPatchResult) {
+  if (!result.reviewUpdates?.length) return;
+  keywordChanges.capture(result.reviewUpdates.map((update) => update.id));
+  const records = new Map(state.keywords.map((record) => [record.id, record]));
+  const confirmed: Keyword[] = [];
+  for (const update of result.reviewUpdates) {
+    const record = records.get(update.id);
+    if (record) {
+      const local = pending.get(update.id);
+      const baseline = known.get(update.id);
+      // A concurrent note/favorite edit carries a complete editable snapshot.
+      // Preserve those edits without resending its unchanged old review choice.
+      if (local && baseline && local.reviewStatus === JSON.parse(baseline).reviewStatus)
+        pending.set(update.id, { ...local, reviewStatus: update.reviewStatus });
+      confirmed.push({ ...toRaw(record), reviewStatus: update.reviewStatus });
+    }
+  }
+  // The server also removes historical spellings of the same keyword. Accept
+  // those saved choices without making the change tracker upload them again.
+  applyWorkspaceRecords('keywords', confirmed);
+}
 async function runCloudSync() {
   if (serverMode && readMode.value !== 'legacy') return runPagedSync();
   if (
@@ -480,12 +507,13 @@ async function runCloudSync() {
       const updates = [...pending]
         .slice(0, 100)
         .map(([id, patch]) => ({ id, patch }));
-      await cloudRequest('server_patch_keywords', { updates });
+      const result = await cloudRequest<KeywordPatchResult>('server_patch_keywords', { updates });
       for (const { id, patch } of updates) {
         known.set(id, stringify(patch));
         if (JSON.stringify(pending.get(id)) === JSON.stringify(patch))
           pending.delete(id);
       }
+      applyConfirmedKeywordReviews(result);
     }
     if (businessPending.size > 0) {
       const entries = [...businessPending]
@@ -651,12 +679,13 @@ async function runPagedSync() {
       const updates = [...pending]
         .slice(0, 100)
         .map(([id, patch]) => ({ id, patch }));
-      await cloudRequest('server_patch_keywords', { updates });
+      const result = await cloudRequest<KeywordPatchResult>('server_patch_keywords', { updates });
       for (const { id, patch } of updates) {
         if (JSON.stringify(pending.get(id)) === JSON.stringify(patch))
           pending.delete(id);
         known.set(id, stringify(patch));
       }
+      applyConfirmedKeywordReviews(result);
     }
     if (businessPending.size > 0) {
       const entries = [...businessPending]

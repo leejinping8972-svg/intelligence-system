@@ -40,7 +40,7 @@ import {
 } from './database.mjs';
 import { discoveryAction } from './discovery-monitor-store.mjs';
 import { protectDiscoveryEdit } from './discovery-newness.mjs';
-import { cleanKeyword, editableKeywordPatch, validateJob } from './domain.mjs';
+import { cleanKeyword, validateJob } from './domain.mjs';
 import { cancelEnrichment, submitEnrichment } from './enrichment-jobs.mjs';
 import { identityConfig } from './identity-config.mjs';
 import { createIdentityStore } from './identity-store.mjs';
@@ -57,6 +57,7 @@ import {
   keywordTranslationsAction,
 } from './keyword-names.mjs';
 import { submitKeywordJob } from './keyword-submit.mjs';
+import { createKeywordReviewPatches } from './keyword-review-patches.mjs';
 import { createConceptKeywordManagement } from './concept-keyword-management.mjs';
 import { keywordTrendsAction } from './keyword-trends-store.mjs';
 import { createKeywordViewsAction } from './keyword-views.mjs';
@@ -125,6 +126,7 @@ const workspaceReads = createWorkspaceReads({
   isWorkspaceSyncKey,
 });
 const keywordViewsAction = createKeywordViewsAction({ pool });
+const patchKeywordReviews = createKeywordReviewPatches({ pool, sql, lock, unlock });
 const conceptTaskManagement = createConceptTaskManagement({ pool, sql, putDocument, lock, unlock, requireAdmin });
 const conceptKeywordManagement = createConceptKeywordManagement({ pool, sql });
 let readTimer;
@@ -682,19 +684,7 @@ async function api(input, user) {
       }
     }
     case 'server_patch_keywords': {
-      if (!Array.isArray(input.updates) || input.updates.length > 100)
-        throw new Error('每次最多更新100个关键词');
-      for (const update of input.updates) {
-        const patch = editableKeywordPatch(update.patch || {});
-        await pool.query(
-          sql(
-            "UPDATE research_keywords SET data=data || $2::jsonb,updated_at=now() WHERE data->>'id'=$1",
-            "UPDATE research_keywords SET data=JSON_MERGE_PATCH(data,CAST($2 AS JSON)),updated_at=now() WHERE JSON_UNQUOTE(JSON_EXTRACT(data,'$.id'))=$1",
-          ),
-          [String(update.id), patch],
-        );
-      }
-      return { saved: true };
+      return patchKeywordReviews(input.updates);
     }
     case 'server_cancel': {
       if (!uuid.test(input.jobId)) throw new Error('任务编号无效');

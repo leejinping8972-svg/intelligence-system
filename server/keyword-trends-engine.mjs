@@ -160,6 +160,7 @@ export async function trendAction(input, user, io) {
     const savedPlan = await db.read(`${P}plan`);
     const related = io.latestRelatedRun ? await io.latestRelatedRun() : await db.read(`${P}related-run:${trendDay(now)}`);
     return {
+      planConfigured: !!savedPlan,
       plan: currentTrendPlan(savedPlan),
       requiresPlanReview: !!savedPlan && savedPlan.comparisonVersion !== 2,
       summaries,
