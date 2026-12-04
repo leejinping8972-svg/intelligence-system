@@ -109,6 +109,21 @@ test('isolated product keyword queue, persistence and recovery preserve canonica
     assert.equal(merged.productKeywordEvidence.length, 2);
   });
 
+  await t.test('an existing checkpoint writes metrics by canonical ID when its legacy storage key differs', async () => {
+    const legacy = { id: 'legacy-checkpoint-keyword', term: 'Legacy Copper Peptide', market: 'US', source: 'synthetic', collectedAt: '2026-01-01T00:00:00.000Z' };
+    await pool.query('INSERT INTO research_keywords(natural_key,data) VALUES($1,$2)', ['legacy-metrics-key', legacy]);
+    const product = await readProduct();
+    const job = { id: randomUUID(), input: { targetId: product.id, sample: productKeywordSample(product) }, checkpoint: { linked: true, keywords: [{ id: legacy.id, term: legacy.term, market: legacy.market }] } };
+    const io = productKeywordIO({ pool, sql, putDocument, saveCheckpoint, collect: async () => ({ metrics: { market: 'US', source: 'synthetic', collectedAt: '2026-12-04T01:00:00.000Z', monthlySearchVolume: 77 }, complete: true }) });
+    await runProductKeywordJob(job, { ...io, hasConfig: async () => true });
+    assert.equal(job.status, 'completed');
+    const saved = (await pool.query('SELECT data FROM research_keywords WHERE natural_key=$1', ['legacy-metrics-key'])).rows[0].data;
+    assert.equal(saved.id, legacy.id);
+    assert.equal(saved.metrics.monthlySearchVolume, 77);
+    assert.equal(saved.semrushCollection.status, 'completed');
+    assert.equal((await pool.query('SELECT count(*)::integer AS count FROM research_keywords WHERE natural_key=$1', ['US|legacy copper peptide'])).rows[0].count, 0);
+  });
+
   await t.test('configuration-only failures resume safely; failed or unknown provider receipts stay untouched', async () => {
     const value = { ...p, id: 'config-gap' };
     await putDocument('workspace_documents', `business:products:${value.id}`, value);

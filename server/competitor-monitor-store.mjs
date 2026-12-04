@@ -26,8 +26,8 @@ import {
 } from './competitor-monitor-providers.mjs';
 import { appendCoreEvidence, archiveCoreEvidence } from './core-evidence.mjs';
 import { maintenance } from './database-admin.mjs';
-import { lock, pool, putDocument, unlock } from './database.mjs';
-import { cleanKeyword, naturalKey } from './domain.mjs';
+import { lock, pool, putDocument, sql, unlock } from './database.mjs';
+import { cleanKeyword } from './domain.mjs';
 import { tickKeywordTrends } from './keyword-trends-store.mjs';
 import { publicRecoveryPlan } from './monitor-public-recovery.mjs';
 import { applyMonitorBatch, removeMonitorTarget } from './monitor-bulk.mjs';
@@ -319,14 +319,13 @@ export async function persistObservation(c, target, kind, item, event, at, trans
           collectedAt: at,
           dataNature: 'collected',
         });
-        await saveKeyword(keyword, true, c);
-        const key = naturalKey(keyword);
-        const found = (
+        const found = await saveKeyword(keyword, true, c);
+        const key = (
           await c.query(
-            'SELECT data FROM research_keywords WHERE natural_key=$1 FOR UPDATE',
-            [key],
+            `SELECT natural_key FROM research_keywords WHERE ${sql("data->>'id'", "JSON_UNQUOTE(JSON_EXTRACT(data,'$.id'))")}=$1`,
+            [found.id],
           )
-        ).rows[0].data;
+        ).rows[0].natural_key;
         const value = {
           ...found,
           source: [

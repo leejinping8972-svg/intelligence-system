@@ -13,6 +13,8 @@ import { Select, Table } from 'ant-design-vue';
 import { coreListContext, loadCoreRates } from '../core-list-context';
 import { coreMetrics } from '../core-list-metrics';
 import { state } from '../data';
+import { keywordFirstCollectionLabel } from '../keyword-collection-time';
+import { collectionTimeLabel } from '../resource-metadata';
 import { serverMode } from '../session';
 import EvidenceMetric from './EvidenceMetric.vue';
 import KeywordRelatedQueries from './KeywordRelatedQueries.vue';
@@ -52,6 +54,10 @@ const columns = [
         style="width: 120px"
       />
     </div>
+    <p v-if="kind === 'keywords'" class="hci-subtle">
+      首次采集时间（北京时间）：{{ keywordFirstCollectionLabel(record as Keyword) }}<br />
+      最近采集时间（北京时间）：{{ collectionTimeLabel((record as Keyword).collectedAt) }}
+    </p>
     <Table
       size="small"
       row-key="key"

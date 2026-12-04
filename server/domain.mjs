@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { validateResearchTrends } from './keyword-research-trends.mjs';
 import { sanitizeSemrushExtras } from './semrush-keyword-trends.mjs';
 import { keywordIdentity, keywordStorageIdentity } from './keyword-identity.mjs';
+import { normalizeKeywordFirstTime } from './keyword-first-seen.mjs';
 
 export { keywordIdentity } from './keyword-identity.mjs';
 
@@ -27,6 +28,7 @@ export const keywordFields = new Set([
   'collectedAt',
   'dataNature',
   'favorite',
+  'firstSeenAt',
   'growth',
   'id',
   'market',
@@ -73,6 +75,8 @@ export function cleanKeyword(value) {
   const record = Object.fromEntries(
     Object.entries(value).filter(([key]) => keywordFields.has(key)),
   );
+  if (Object.hasOwn(record, 'firstSeenAt'))
+    record.firstSeenAt = normalizeKeywordFirstTime(record.firstSeenAt);
   record.term = normalizeTerm(record.term);
   if (typeof record.termZh === 'string')
     record.termZh = normalizeTerm(record.termZh).slice(0, 255);

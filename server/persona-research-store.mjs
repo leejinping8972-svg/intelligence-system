@@ -5,7 +5,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { openAdsKey, scrapeRequest } from './ads-provider.mjs';
 import { requireAdmin } from './auth.mjs';
 import { engine, lock, pool, putDocument, sql, unlock } from './database.mjs';
-import { naturalKey } from './domain.mjs';
 import { marketObservationRecords } from './market-report-domain.mjs';
 import {
   materializePersonaBusiness,
@@ -224,15 +223,7 @@ async function publish(report, evidence) {
               [`${prefix}%`],
             )
           ).rows.map((r) => r.value),
-        keyword: async (record) => {
-          await saveKeyword(record, true, c);
-          return (
-            await c.query(
-              'SELECT data FROM research_keywords WHERE natural_key=$1',
-              [naturalKey(record)],
-            )
-          ).rows[0].data;
-        },
+        keyword: (record) => saveKeyword(record, true, c),
         update: async (name, transform) => {
           await putDocument('workspace_documents', name, {}, true, c);
           const old = (

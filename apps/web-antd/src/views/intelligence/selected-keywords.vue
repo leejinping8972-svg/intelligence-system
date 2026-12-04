@@ -47,6 +47,7 @@ import KeywordScorePopover from './components/KeywordScorePopover.vue';
 import KeywordNamesDialog from './components/KeywordNamesDialog.vue';
 import { keywordChineseName } from './keyword-names';
 import { dedupeKeywords } from './keyword-identity';
+import { keywordCollectionExport, keywordFirstCollectionLabel } from './keyword-collection-time';
 import SelectionBar from './components/SelectionBar.vue';
 import KeywordTrendComparison from './components/KeywordTrendComparison.vue';
 import KeywordTrendsControl from './components/KeywordTrendsControl.vue';
@@ -225,7 +226,10 @@ const columns = [
     sorter: serverMode ? true : (a: Keyword, b: Keyword) => relatedCount(a, relatedCollection(column.key)) - relatedCount(b, relatedCollection(column.key)),
   })),
   {
-    title: '采集时间（北京时间）/ 说明', key: 'collectedAt', width: 180,
+    title: '首次采集时间（北京时间）', key: 'firstSeenAt', width: 160,
+  },
+  {
+    title: '最近采集时间（北京时间）/ 说明', key: 'collectedAt', width: 180,
     sortDirections: ['descend', 'ascend'] as ('ascend' | 'descend')[],
     sorter: serverMode ? true : (a: Keyword, b: Keyword) =>
       collectionTimeOrder(a.collectedAt) - collectionTimeOrder(b.collectedAt),
@@ -274,7 +278,7 @@ async function cancel(r: Keyword) {
 async function exportSelectedKeywords() {
   try {
     const records = serverMode ? await remote.exportRows(ids.value) : rows.value.filter((row) => !ids.value.length || ids.value.includes(row.id));
-    exportCsv('入选关键词完整数据.csv', records.map((row) => ({ 关键词: row.term, ...core.exportRecord(row) })));
+    exportCsv('入选关键词完整数据.csv', records.map((row) => ({ 关键词: row.term, ...keywordCollectionExport(row), ...core.exportRecord(row) })));
   } catch (cause) { message.error((cause as Error).message); }
 }
 </script>
@@ -476,6 +480,9 @@ async function exportSelectedKeywords() {
           </template>
           <template v-else-if="['tiktok', 'instagram', 'facebook'].includes(String(column.key))">
             <SocialTrendCell :keyword="record as Keyword" :source="String(column.key)" />
+          </template>
+          <template v-else-if="column.key === 'firstSeenAt'">
+            <span>{{ keywordFirstCollectionLabel(record) }}</span>
           </template>
           <template v-else-if="column.key === 'collectedAt'">
             <CollectionTime :at="record.collectedAt" />

@@ -6,6 +6,7 @@ import {
   submitSemrushSites,
   runSemrushSitesJob,
   saveSemrushSite,
+  linkSemrushKeywords,
 } from './semrush-sites-store.mjs';
 import { advertiserSites } from './semrush-sites.mjs';
 import { collect } from './store.mjs';
@@ -192,6 +193,24 @@ test('isolated SQL: idempotent submit, source-only merge, market links, cancella
         .rows[0].count,
       2,
     );
+    const canonical = { id: 'canonical-peptide', term: 'copper peptide', market: 'US', siteIds: ['old-site'], favorite: true };
+    for (const [key, record] of [
+      ['legacy-arbitrary-key', canonical],
+      ['VN|copper peptide', { ...canonical, id: 'foreign-peptide', market: 'VN' }],
+    ]) await pool.query('INSERT INTO research_keywords(natural_key,data) VALUES($1,$2)', [key, record]);
+    await linkSemrushKeywords('Copper-Peptides', 'US', ['canonical-site'], { ...canonical, naturalKey: 'legacy-arbitrary-key' });
+    // Older jobs may only carry the actual ID and spelling, without its storage key.
+    await linkSemrushKeywords('COPPER PEPTIDES', 'US', ['id-resolved-site'], canonical);
+    // Legacy jobs with no keyword records still match the same market identity.
+    await linkSemrushKeywords('Copper Peptides', 'US', ['legacy-site']);
+    const linked = (await pool.query('SELECT data FROM research_keywords WHERE natural_key=$1', ['legacy-arbitrary-key'])).rows[0].data;
+    assert.deepEqual(linked.siteIds, ['old-site', 'canonical-site', 'id-resolved-site', 'legacy-site']);
+    assert.equal(linked.favorite, true);
+    const foreign = (await pool.query('SELECT data FROM research_keywords WHERE natural_key=$1', ['VN|copper peptide'])).rows[0].data;
+    assert.deepEqual(foreign.siteIds, ['old-site']);
+    await linkSemrushKeywords('Copper Peptides', 'US', ['wrong-id-site'], { ...canonical, id: 'different-id', naturalKey: 'legacy-arbitrary-key' });
+    await linkSemrushKeywords('Copper Peptides', 'US', ['foreign-site'], { ...canonical, market: 'VN' });
+    assert.deepEqual((await pool.query('SELECT data FROM research_keywords WHERE natural_key=$1', ['legacy-arbitrary-key'])).rows[0].data.siteIds, linked.siteIds);
   } finally {
     pool.query = originalQuery;
     pool.connect = originalConnect;

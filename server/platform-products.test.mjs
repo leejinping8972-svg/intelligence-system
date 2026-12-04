@@ -339,6 +339,37 @@ test('one word obtains both platforms, no website crawler, then enriches exact A
   assert.ok(h.calls.every((c) => ['platform_products', 'product_intake_source', 'field_analysis'].includes(c.request.sources[0])));
   assert.equal(h.docs.get(amz().id).titleZh, '肌酸软糖');
 });
+test('daily product discovery accepts canonical spellings and links only the current market', async () => {
+  const v = request({ providers: ['sorftime'], perKeyword: 1, maxProducts: 1 });
+  v.discoveryDay = '2026-10-19';
+  v.keywordRecords = [
+    { id: 'foreign', term: 'creatine gummy', market: 'VN', reviewStatus: 'selected' },
+    { id: 'canonical', term: 'creatine gummy', market: 'US', naturalKey: 'legacy-key', reviewStatus: 'selected' },
+  ];
+  const h = harness(v, async () => ({ products: [amz('B0EXAMPLE1', { seller_name: 'Synthetic seller' })] }));
+  h.io.readKeyword = async (id) => v.keywordRecords.find((record) => record.id === id);
+  await h.run();
+  assert.equal(h.job.status, 'completed', JSON.stringify(h.job.checkpoint.logs));
+  assert.deepEqual(h.docs.get(amz().id).keywordIds, ['canonical']);
+  assert.deepEqual(h.links, [['canonical', [amz().id]]]);
+  assert.equal(h.calls.find((call) => call.request.op === 'search').request.term, 'creatine gummies');
+  assert.equal(h.job.checkpoint.currentTerm, 'creatine gummies');
+  assert.equal(h.calls.find((call) => call.request.op === 'search').step, 'platform:0');
+});
+
+test('daily product discovery still stops when the canonical keyword leaves the market or selection', async () => {
+  for (const patch of [{ market: 'VN' }, { reviewStatus: 'pending' }]) {
+    const v = request({ providers: ['sorftime'] });
+    v.discoveryDay = '2026-10-19';
+    v.keywordRecords = [{ id: 'canonical', term: 'creatine gummy', market: 'US' }];
+    const h = harness(v, async () => { throw new Error('no provider request expected'); });
+    h.io.readKeyword = async () => ({ ...v.keywordRecords[0], reviewStatus: 'selected', ...patch });
+    await h.run();
+    assert.equal(h.job.status, 'cancelled');
+    assert.deepEqual(h.calls, []);
+  }
+});
+
 test('legacy request ceiling does not truncate product enrichment', async () => {
   const h = harness(
     request({ maxRequests: 2, enrich: true, trend: true }),

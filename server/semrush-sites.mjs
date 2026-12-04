@@ -1,7 +1,7 @@
 import { hostnameRoot, inferCategory, isCandidateUrl } from './collector.js';
+import { keywordIdentity } from './keyword-identity.mjs';
 
 export const SEMRUSH_ADVERTISER_ROW_UNITS = 20;
-const normalized = (value) => String(value).normalize('NFKC').trim().toLowerCase().replaceAll(/\s+/g, ' ');
 export function validateSemrushSites(input) {
   if (
     !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(input.requestId || '')
@@ -155,7 +155,11 @@ export async function runSemrushSites(job, io) {
           cp.logs.push('任务已取消，已返回页面仍保存，停止后续请求');
         }
         const ids = [];
-        const keywordId = (v.keywordRecords || []).find((item) => normalized(item.term) === normalized(term))?.id;
+        const keyword = (v.keywordRecords || []).find((item) =>
+          (!item.market || item.market === v.market) &&
+          keywordIdentity(item.term) === keywordIdentity(term),
+        );
+        const keywordId = keyword?.id;
         for (const site of advertiserSites(
           result.rows,
           term,
@@ -173,7 +177,7 @@ export async function runSemrushSites(job, io) {
           ids.push(site.id);
           if (!cp.siteIds.includes(site.id)) cp.siteIds.push(site.id);
         }
-        await io.linkKeywords(term, v.market, ids);
+        await io.linkKeywords(term, v.market, ids, keyword);
         const units = result.apiUnits;
         if (Number.isSafeInteger(units) && units >= 0) {
           cp.semrushUnits += units;

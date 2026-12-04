@@ -25,6 +25,7 @@ import { keywordMetricEvidence } from './keyword-metric-evidence.mjs';
 import { keywordVolumeSql } from './keyword-volume-sort.mjs';
 import { keywordIdentity, keywordIdentitySql } from './keyword-identity.mjs';
 import { keywordListWinners } from './keyword-list-winners.mjs';
+import { keywordFirstCollectionTime } from './keyword-first-seen.mjs';
 
 function keywordDifficultySql(sql) {
   return sql(
@@ -53,7 +54,7 @@ const collections = new Set([
   'advertisers',
   'insightReports',
 ]);
-const MODEL_VERSION = 'workspace-reads-v8-collection-time';
+const MODEL_VERSION = 'workspace-reads-v9-keyword-first-seen';
 const keywordAssociationSorts = new Map([
   ['relatedAds', 'ads'], ['relatedProducts', 'products'], ['relatedSites', 'sites'],
 ]);
@@ -82,7 +83,7 @@ const listKeys = {
   advertisers:
     'id pageId market name nameZh adId adIds adCount active stopped siteIds domains collectedAt dataNature',
   keywords:
-    'id term termZh batch directionDescription market category source growth seedTerm seedTermZh collectedAt metrics reviewStatus reviewNote favorite productIds siteIds updatedAt dataNature siteCollection adCollection semrushCollection trendStatus trendMessage trendCollectedAt discoveryStatus discoveryMessage',
+    'id term termZh batch directionDescription market category source growth seedTerm seedTermZh firstSeenAt collectedAt metrics reviewStatus reviewNote favorite productIds siteIds updatedAt dataNature siteCollection adCollection semrushCollection trendStatus trendMessage trendCollectedAt discoveryStatus discoveryMessage',
   products:
     'id title titleZh publicDataEvidence brand brandZh market category categoryZh form formZh size sizeZh price currency ingredient ingredientZh dose claim claimZh benefits benefitsZh benefitEvidence ingredientInsights formula siteId keywordIds keywordDerivation color imageUrl reviewed favorite firstSeenAt publishedAt evidenceUrl dataNature sourceProvider sourcePlatform sourceProductId sourceUrl sourceMetrics lastCollectedAt collectionFields dataCompletion discovery sourceMarket newProductClassifications sourceCategories',
   sites:
@@ -138,6 +139,7 @@ export function projectRecord(collection, value) {
     data.benefitEvidence = truncate(value.benefitEvidence, 1200);
   }
   if (collection === 'keywords') {
+    data.firstSeenAt = keywordFirstCollectionTime(value);
     data.keywordIdentity = keywordIdentity(value.term);
     data.assessment = assessKeyword(value);
     data.score = data.assessment.score;
@@ -390,6 +392,7 @@ export function createWorkspaceReads({
       return records.map((record) => ({ ...record, coreSummary: { ...record.coreSummary, related: map.get(record.id) } }));
     }
     if (collection === 'keywords') {
+      records = records.map((record) => ({ ...record, firstSeenAt: keywordFirstCollectionTime(record) }));
       records = await keywordMetricEvidence(records, pool, sql);
       const identities = [];
       const variantQueries = [...new Set(records.map(record => record.market))].map(market => {

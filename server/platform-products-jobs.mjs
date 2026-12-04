@@ -28,6 +28,7 @@ import {
 } from './product-resource-service.mjs';
 import { collect, saveCheckpoint } from './store.mjs';
 import { ensureDirectKeywords } from './keyword-associations.mjs';
+import { keywordIdentity } from './keyword-identity.mjs';
 
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 export function validatePlatformProducts(input) {
@@ -193,7 +194,7 @@ export async function submitPlatformProducts(input, context = {}) {
       throw new Error('请先在数据源与设置中配置 ScrapeCreators API Key');
     if (!value.resourceDiscovery && !value.keywordRecords?.length) {
       const all = (await c.query('SELECT natural_key,data FROM research_keywords ORDER BY updated_at DESC LIMIT 10000')).rows;
-      value.keywordRecords = all.filter(({ data: k }) => k.market === value.market && value.seeds.some((s) => s.toLowerCase() === k.term.toLowerCase())).map(({ natural_key, data: k }) => ({ id: k.id, term: k.term, naturalKey: natural_key }));
+      value.keywordRecords = all.filter(({ data: k }) => k.market === value.market && value.seeds.some((s) => keywordIdentity(s) === keywordIdentity(k.term))).map(({ natural_key, data: k }) => ({ id: k.id, term: k.term, market: k.market, naturalKey: natural_key }));
     }
     const id = randomUUID();
     await c.query(
@@ -631,7 +632,7 @@ export async function runPlatformProducts(job, overrides = {}) {
         (k) =>
           k?.reviewStatus === 'selected' &&
           k.market === v.market &&
-          v.seeds.includes(k.term),
+          v.seeds.some((seed) => keywordIdentity(seed) === keywordIdentity(k.term)),
       )
     ) {
       cp.logs.push('入选关键词已移除或变更，停止本次每日商品发现');
@@ -798,7 +799,8 @@ export async function runPlatformProducts(job, overrides = {}) {
             )
               break;
             const keywords = (v.keywordRecords || []).filter(
-              (k) => k.term.toLowerCase() === w.term.toLowerCase(),
+              (k) => (!k.market || k.market === v.market) &&
+                keywordIdentity(k.term) === keywordIdentity(w.term),
             );
             const keywordIds = keywords.map((k) => k.id);
             const prepared = await prepareProductIntake(job, { ...p, keywordIds, queryTerms: [w.term] }, io);

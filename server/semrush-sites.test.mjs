@@ -101,6 +101,22 @@ test('paginates only Semrush, merges domains and links each keyword', async () =
   assert.equal(h.job.checkpoint.semrushReserved, 60);
   assert.equal(h.linked.length, 2);
 });
+
+test('canonical keyword spellings keep site links without changing provider terms or journal steps', async () => {
+  const h = harness([{ rows: [{ domain: 'brand.com' }], apiUnits: 20 }], { terms: 'Copper-Peptides' });
+  const canonical = { id: 'canonical-us', term: 'copper peptide', market: 'US', naturalKey: 'legacy-actual-key' };
+  h.job.input.keywordRecords = [
+    { ...canonical, id: 'foreign-vn', market: 'VN' },
+    canonical,
+  ];
+  await runSemrushSites(h.job, h.io);
+  assert.equal(h.status, 'completed');
+  assert.equal(h.calls[0].term, 'Copper-Peptides');
+  assert.equal(h.calls[0].step, 'sem-sites:0:0');
+  assert.deepEqual(h.sites.get('US-brand.com').keywordIds, ['canonical-us']);
+  assert.equal(h.sites.get('US-brand.com').sourceEvidence[0].keyword, 'Copper-Peptides');
+  assert.deepEqual(h.linked[0], ['Copper-Peptides', 'US', ['US-brand.com'], canonical]);
+});
 test('ignores legacy unit caps and requests complete pages until the report ends', async () => {
   const h = harness([
     { rows: [{ domain: 'one.com' }, { domain: 'two.com' }], apiUnits: 40 },

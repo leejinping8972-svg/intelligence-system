@@ -3,7 +3,7 @@ import { pool, lock, sql, unlock } from './database.mjs';
 import { collect, saveCheckpoint } from './store.mjs';
 import { mergeBusiness } from './market-jobs.mjs';
 import { runSemrushSites, validateSemrushSites } from './semrush-sites.mjs';
-import { naturalKey } from './domain.mjs';
+import { keywordIdentity, keywordIdentitySql } from './keyword-identity.mjs';
 import { ensureDirectKeywords } from './keyword-associations.mjs';
 
 const normalized = (value) =>
@@ -74,21 +74,37 @@ export async function saveSemrushSite(site) {
     evidenceOnlyIfExists: true,
   });
 }
-export async function linkSemrushKeywords(term, market, ids) {
+export async function linkSemrushKeywords(term, market, ids, keywordRecord) {
   if (!ids.length) return;
+  if (keywordRecord && (
+    (keywordRecord.market && keywordRecord.market !== market) ||
+    keywordIdentity(keywordRecord.term) !== keywordIdentity(term)
+  )) return;
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
+    const idField = sql("r.data->>'id'", "JSON_UNQUOTE(JSON_EXTRACT(r.data,'$.id'))");
+    const marketField = sql("r.data->>'market'", "JSON_UNQUOTE(JSON_EXTRACT(r.data,'$.market'))");
+    const identityField = keywordIdentitySql(sql, 'r', { cached: false }).replaceAll('r.payload', 'r.data');
+    const where = keywordRecord?.naturalKey
+      ? 'r.natural_key=$1'
+      : keywordRecord?.id
+        ? `${idField}=$1`
+        : `${marketField}=$1 AND ${identityField}=$2`;
+    const values = keywordRecord?.naturalKey
+      ? [keywordRecord.naturalKey]
+      : keywordRecord?.id ? [keywordRecord.id] : [market, keywordIdentity(term)];
     const rows = (
       await c.query(
-        'SELECT natural_key,data FROM research_keywords WHERE natural_key=$1 FOR UPDATE',
-        [naturalKey({ term, market })],
+        `SELECT r.natural_key,r.data FROM research_keywords r WHERE ${where} FOR UPDATE`,
+        values,
       )
     ).rows;
     for (const row of rows) {
       if (
         row.data.market !== market ||
-        normalized(row.data.term) !== normalized(term)
+        keywordIdentity(row.data.term) !== keywordIdentity(term) ||
+        (keywordRecord?.id && row.data.id !== keywordRecord.id)
       )
         continue;
       await c.query(
