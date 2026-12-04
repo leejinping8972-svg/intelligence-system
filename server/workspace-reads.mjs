@@ -25,6 +25,7 @@ import { keywordMetricEvidence } from './keyword-metric-evidence.mjs';
 import { keywordVolumeSql } from './keyword-volume-sort.mjs';
 import { keywordIdentity, keywordIdentitySql } from './keyword-identity.mjs';
 import { keywordListWinners } from './keyword-list-winners.mjs';
+import { reconcileKeywordReviews } from './keyword-review-patches.mjs';
 import { keywordFirstCollectionTime } from './keyword-first-seen.mjs';
 
 function keywordDifficultySql(sql) {
@@ -302,6 +303,12 @@ export function createWorkspaceReads({
   let lastError = '';
   let collectionErrors = {};
   let errorsLoaded = false;
+  let overviewPublishedAt = 0;
+  let overviewAttemptAt = 0;
+  let progress = { phase: 'idle', phaseStartedAt: Date.now(), batchRows: 0, projectedRows: 0, projectedLinks: 0 };
+  const phase = (name, extra = {}) => {
+    progress = { ...progress, phase: name, phaseStartedAt: Date.now(), ...extra };
+  };
   const readDirtyBatch = createDirtyBatchReader();
   async function loadProjectionErrors(connection) {
     collectionErrors = Object.fromEntries((await connection.query(
@@ -501,6 +508,47 @@ export function createWorkspaceReads({
       })),
     );
   }
+  async function finishReadSummaries(connection) {
+    await connection.query('BEGIN');
+    try {
+      const ads = (await connection.query(
+        "SELECT value FROM workspace_documents WHERE name='read:advertiser-dirty'",
+      )).rows[0];
+      if (ads) {
+        phase('advertiser-summary');
+        await buildAdvertisers(connection);
+        await connection.query("DELETE FROM workspace_documents WHERE name='read:advertiser-dirty'");
+      }
+      phase('overview-summary');
+      await buildOverview(connection);
+      await putDocument('workspace_documents', 'read:reports-ready', { ready: true }, false, connection);
+      await connection.query("DELETE FROM workspace_documents WHERE name='read:overview-dirty'");
+      // Keep the version-row lock at the end, after slow derived calculations.
+      await connection.query("UPDATE workspace_read_versions SET revision=revision+1 WHERE collection='published'");
+      await connection.query('COMMIT');
+      overviewPublishedAt = Date.now();
+      overviewAttemptAt = overviewPublishedAt;
+    } catch (error) {
+      await connection.query('ROLLBACK');
+      throw error;
+    }
+  }
+  async function publishOverviewProgress(connection) {
+    overviewAttemptAt = Date.now();
+    phase('overview-progress');
+    await connection.query('BEGIN');
+    try {
+      // Publish already indexed counts while new changes keep the queue busy.
+      // Keep advertiser rebuilds and readiness markers for the drained queue.
+      await buildOverview(connection);
+      await connection.query("UPDATE workspace_read_versions SET revision=revision+1 WHERE collection='published'");
+      await connection.query('COMMIT');
+      overviewPublishedAt = Date.now();
+    } catch (error) {
+      await connection.query('ROLLBACK');
+      throw error;
+    }
+  }
   async function seed(connection) {
     const marker = (
       await connection.query(
@@ -508,12 +556,18 @@ export function createWorkspaceReads({
       )
     ).rows[0]?.value;
     // Time-dependent scores and decision labels are recalibrated without charging providers.
-    if (
-      marker?.version === MODEL_VERSION &&
-      marker?.keywordScoreVersion === KEYWORD_MODEL_VERSION &&
-      Date.now() - Number(marker.at) < 3_600_000
-    )
-      return;
+    const compatible = marker?.version === MODEL_VERSION && marker?.keywordScoreVersion === KEYWORD_MODEL_VERSION;
+    progress = { ...progress, lastSeedAt: marker?.at || null, seedDeferred: false };
+    if (compatible) {
+      if (Date.now() - Number(marker.at) < 3_600_000) return;
+      // Finish the current calibration pass before starting another hourly
+      // pass. Model upgrades still invalidate every row immediately.
+      const pending = await connection.query('SELECT kind FROM workspace_read_dirty LIMIT 1');
+      if (pending.rows.length) {
+        progress = { ...progress, seedDeferred: true };
+        return;
+      }
+    }
     for (const [kind, table, column, where] of [
       ['keywords', 'research_keywords', 'natural_key', ''],
       [
@@ -536,6 +590,7 @@ export function createWorkspaceReads({
       false,
       connection,
     );
+    progress = { ...progress, lastSeedAt: Date.now() };
   }
   async function processBatch() {
     const connection = await pool.connect();
@@ -543,23 +598,30 @@ export function createWorkspaceReads({
     try {
       locked = await lock(connection, 'workspace-reads');
       if (!locked) return false;
+      phase('seed', { batchRows: 0, projectedRows: 0, projectedLinks: 0 });
       await seed(connection);
-      if (weekly.due()) await refreshWeekly(connection);
-      if (concepts.due()) await refreshConcepts(connection);
-      if (statistics.due()) await refreshStatistics(connection);
+      if (weekly.due()) { phase('weekly-summary'); await refreshWeekly(connection); }
+      if (concepts.due()) { phase('concept-summary'); await refreshConcepts(connection); }
+      if (statistics.due()) { phase('statistics-summary'); await refreshStatistics(connection); }
+      phase('read-dirty');
       const dirty = await readDirtyBatch(connection);
+      progress = { ...progress, batchRows: dirty.length };
       if (!dirty.length) {
         if (!errorsLoaded) await loadProjectionErrors(connection);
         const snapshot = await connection.query(
           'SELECT market FROM workspace_overview_snapshots LIMIT 1',
         );
-        if (!snapshot.rows.length) await buildOverview(connection);
+        const pendingSummary = await connection.query("SELECT name FROM workspace_documents WHERE name='read:overview-dirty'");
+        if (!snapshot.rows.length || pendingSummary.rows.length) await finishReadSummaries(connection);
         await refreshConcepts(connection);
+        lastError = '';
         return false;
       }
       await connection.query('BEGIN');
+      let inTransaction = true;
       try {
         let advertiserDirty = false;
+        phase('read-sources');
         const sources = new Map();
         for (const kind of ['keywords', 'business']) {
           const keys = dirty
@@ -582,6 +644,7 @@ export function createWorkspaceReads({
         const projected = [],
           replacements = [],
           clearFailures = [];
+        phase('project-records');
         const batchSettings=(await connection.query('SELECT value FROM workspace_documents WHERE name=$1',[BATCH_SETTINGS])).rows[0]?.value;
         for (const item of dirty) {
           const source = sources.get(`${item.kind}:${item.source_key}`);
@@ -617,7 +680,10 @@ export function createWorkspaceReads({
             replacements.push([collection, item.source_key]);
           }
         }
-        const successful = await isolateProjectionWrites(connection, projected, replacements, saveProjections, async ([collection, sourceKey], error) => {
+        phase('reconcile-reviews', { projectedRows: projected.length, projectedLinks: projected.reduce((sum, entry) => sum + entry.projection.links.length, 0) });
+        const reviewed = await reconcileKeywordReviews(connection, projected);
+        phase('write-projections');
+        const successful = await isolateProjectionWrites(connection, reviewed, replacements, saveProjections, async ([collection, sourceKey], error) => {
           const item = dirty.find((r) => r.source_key === sourceKey);
           const failureKey = `read:failure:${createHash('sha256').update(`${item.kind}:${sourceKey}`).digest('hex')}`;
           await putDocument('workspace_documents', failureKey, {
@@ -647,33 +713,31 @@ export function createWorkspaceReads({
         const remaining = await connection.query(
           'SELECT kind FROM workspace_read_dirty LIMIT 1',
         );
-        if (!remaining.rows.length) {
-          const ads = (
-            await connection.query(
-              "SELECT value FROM workspace_documents WHERE name='read:advertiser-dirty'",
-            )
-          ).rows[0];
-          if (ads) {
-            await buildAdvertisers(connection);
-            await connection.query(
-              "DELETE FROM workspace_documents WHERE name='read:advertiser-dirty'",
-            );
-          }
-          await buildOverview(connection);
-          await putDocument('workspace_documents', 'read:reports-ready', { ready: true }, false, connection);
-        }
+        // A failed derived transaction must be retried even after this dirty
+        // batch has committed and no further source changes arrive.
+        await putDocument('workspace_documents', 'read:overview-dirty', { dirty: true }, false, connection);
+        // Release source rows, dirty rows and the published-version row before
+        // the potentially expensive derived snapshots. Human review edits use
+        // these source keys and must not wait for an unrelated summary rebuild.
         await connection.query('COMMIT');
-        if (!remaining.rows.length) await refreshConcepts(connection);
+        inTransaction = false;
+        if (!remaining.rows.length) {
+          await finishReadSummaries(connection);
+        } else if (Date.now() - overviewAttemptAt >= 30_000) {
+          await publishOverviewProgress(connection);
+        }
+        if (!remaining.rows.length) { phase('concept-summary'); await refreshConcepts(connection); }
         await loadProjectionErrors(connection);
         lastError = '';
       } catch (error) {
-        await connection.query('ROLLBACK');
+        if (inTransaction) await connection.query('ROLLBACK');
         throw error;
       }
       return (await connection.query('SELECT kind FROM workspace_read_dirty LIMIT 1')).rows.length > 0;
     } finally {
       if (locked) await unlock(connection, 'workspace-reads');
       connection.release();
+      phase('idle', { previousPhase: progress.phase });
     }
   }
   function refresh() {
@@ -707,6 +771,7 @@ export function createWorkspaceReads({
       ),
       indexing: dirty.rows.length > 0,
       error: lastError,
+      indexingProgress: { ...progress, phaseElapsedMs: Math.max(0, Date.now() - progress.phaseStartedAt), overviewPublishedAt },
     };
   }
   async function buildOverview(connection) {
@@ -997,14 +1062,14 @@ export function createWorkspaceReads({
   const keywordSummaryCache = new Map();
   function readKeywordSummary(query, current) {
     const read = () => pool.query(
-      `SELECT COUNT(*) AS total,SUM(CASE WHEN r.grade IN ('A','B') THEN 1 ELSE 0 END) AS priority,SUM(CASE WHEN r.grade IS NULL OR r.grade='' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN r.review_status='selected' THEN 1 ELSE 0 END) AS selected FROM workspace_read_rows r WHERE ${query.where}`,
+      `SELECT COUNT(*) AS total,SUM(CASE WHEN r.grade IN ('A','B') THEN 1 ELSE 0 END) AS priority,SUM(CASE WHEN r.grade IS NULL OR r.grade='' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN r.review_status='selected' THEN 1 ELSE 0 END) AS selected,SUM(CASE WHEN r.review_status='selected' AND r.collection_status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN r.review_status='selected' AND r.collection_status IN ('queued','running') THEN 1 ELSE 0 END) AS active FROM workspace_read_rows r WHERE ${query.where}`,
       query.values,
     );
     const revision = current.revisions.published;
     if (revision === undefined) return read();
     // Search, sorting and pagination do not change the market-wide cards.
     // Reuse their result (and in-flight query) until a projection is published.
-    const key = JSON.stringify([revision, query.values]);
+    const key = JSON.stringify([revision, current.revisions.keywords, query.values]);
     if (!keywordSummaryCache.has(key)) {
       const pending = read().catch((error) => {
         if (keywordSummaryCache.get(key) === pending) keywordSummaryCache.delete(key);
@@ -1101,7 +1166,7 @@ export function createWorkspaceReads({
       total,
       page,
       pageSize,
-      ...(marketSummary ? { marketSummary: Object.fromEntries(['total','priority','pending','selected'].map(key => [key, Number(marketSummary.rows[0]?.[key]) || 0])) } : {}),
+      ...(marketSummary ? { marketSummary: Object.fromEntries(['total','priority','pending','selected','completed','active'].map(key => [key, Number(marketSummary.rows[0]?.[key]) || 0])) } : {}),
       ...current,
     };
   }
