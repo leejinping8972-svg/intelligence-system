@@ -1,86 +1,69 @@
 {
-  "title": "修复关键词移出持久生效与每日监控配置回显",
-  "sourceSha": "8587b968fd59ffea378e801e06fd3a96e7f04cff",
+  "title": "解除关键词移出阻塞并统一实时计数与后台汇总",
+  "sourceSha": "20e9b6e2cf4beab96544bd44cf52dc68ca44b63f",
   "featureShas": [
-    "8587b968fd59ffea378e801e06fd3a96e7f04cff"
+    "20e9b6e2cf4beab96544bd44cf52dc68ca44b63f"
   ],
   "files": [
-    "apps/web-antd/src/views/intelligence/cloud-workspace.ts",
-    "apps/web-antd/src/views/intelligence/components/KeywordTrendsControl.vue",
-    "apps/web-antd/src/views/intelligence/keyword-social-trends.ts",
+    "apps/web-antd/src/views/intelligence/selected-keywords.vue",
+    "apps/web-antd/src/views/intelligence/workspace-queries.ts",
     "server/index.mjs",
-    "server/keyword-monitor-plan.test.mjs",
+    "server/keyword-list-summary.test.mjs",
     "server/keyword-review-patches.mjs",
     "server/keyword-review-patches.test.mjs",
-    "server/keyword-trends-engine.mjs",
-    "tests/cloud-workspace.test.ts",
-    "tests/keyword-monitor-plan.test.ts"
+    "server/workspace-read-review-concurrency.test.mjs",
+    "server/workspace-reads.mjs",
+    "tests/workspace-queries.test.ts"
   ],
   "sourceOnlyFiles": [
     ".github/workflows/testing.yml"
   ],
   "sourceDigestNote": "The CI workflow remains in the frozen Git candidate and full archive; sourceDigest covers supported runtime/source prefixes only.",
   "changes": [
-    "移出关键词时在同一事务更新原始状态和已有列表投影，避免刷新后读回旧入选状态；保留后台索引队列",
-    "移出同市场规范等价的历史入选记录，其他市场及采集资料保留，前端接收全部确认状态并保留并发收藏和备注",
-    "每日监控先读取已保存计划，区分启用、已保存暂停、尚未配置和读取失败，保存后回显服务器确认配置，无需重填",
-    "保留当前正式每日监控暂停状态，不自动启用采集、不执行业务回填或历史任务重放"
+    "关键词移出保存不再等待全局索引锁；按源主键短事务及索引写入前当前读保护审阅状态",
+    "顶部入选/完成/活动数读取同一实时列表摘要，筛选数量单独标注，保存后清除旧分页缓存",
+    "投影批次先提交再做慢汇总；同模型小时重算在积压期间延后，概览积压中限频发布已索引进度",
+    "保持正式每日监控暂停与原任务/采集资料，保留未知请求及队列，不启用采集或业务回填"
   ],
   "verification": {
     "status": "skipped-by-user",
     "ci": "not-awaited",
     "note": "发布重复测试、类型检查、lint、回归、界面验收、验证构建与CI等待按用户策略跳过；正式前端及API镜像各生成一次",
     "development": {
-      "commit": "8587b968fd59ffea378e801e06fd3a96e7f04cff",
+      "commit": "20e9b6e2cf4beab96544bd44cf52dc68ca44b63f",
       "frontendTests": {
-        "passed": 37,
+        "passed": 49,
         "failed": 0,
         "evidence": ".artifacts/frontend-tests.log"
       },
       "backendTests": {
-        "passed": 53,
+        "passed": 32,
         "failed": 0,
-        "reviewPatchNew": 6,
-        "reviewRelatedExisting": 23,
-        "monitorNew": 2,
-        "monitorExisting": 22,
-        "evidence": ".artifacts/keyword-review-verification.json",
-        "note": "One new concurrent-index fixture SQL parameter type failed initially, was corrected, and all 6 final focused patch tests passed. Existing related tests were not rerun."
+        "focused": 10,
+        "existingRelated": 22,
+        "postOverviewChangeReadModelRetest": 5,
+        "evidence": ".artifacts/backend-review-lock-fix.json"
       },
-      "typecheck": {
-        "passed": true,
-        "evidence": ".artifacts/typecheck.log"
-      },
+      "webTypecheck": true,
       "frontendBuild": {
         "passed": true,
-        "modules": 8499,
         "mode": "uiqa",
-        "output": "D:/Project_Code/Intelligence_System/_builds/selected-keywords-remove-fix-20261204-dev",
-        "evidence": ".artifacts/build.log"
+        "modules": 8499,
+        "output": "D:/Project_Code/Intelligence_System/_builds/selected-keywords-live-fix-20261204-dev"
       },
-      "apiBundle": {
+      "apiBundle": true,
+      "coreLint": {
         "passed": true,
-        "output": "D:/Project_Code/Intelligence_System/_builds/selected-keywords-remove-fix-20261204-api/index.mjs",
-        "evidence": ".artifacts/api-build.log"
+        "files": 9,
+        "rules": 57
       },
       "browser": {
-        "passed": 13,
-        "bulkRemoval": 7,
-        "monitorPlan": 6,
+        "passed": 6,
         "errors": 0,
         "unexpectedExternalRequests": 0,
         "unmockedActions": 0,
         "fixtureOnly": true,
-        "evidence": [
-          ".artifacts/bulk-remove-browser-check.json",
-          ".artifacts/monitor-browser-check.json"
-        ]
-      },
-      "coreLint": {
-        "passed": true,
-        "files": 10,
-        "rules": 57,
-        "evidence": ".artifacts/core-lint-result.json"
+        "evidence": ".artifacts/selected-summary-browser-check.json"
       },
       "syntaxAndDiff": true
     }
@@ -101,13 +84,14 @@
     "note": "Retain the exact reviewed historical unknown request identities and checkpoints; new or changed unknown requests block cutover"
   },
   "limitations": [
-    "Physical MySQL execution and real advisory-lock contention were not run; SQL generation/bindings were checked and database behavior uses isolated PGlite with controlled lock gates.",
-    "JSON identity predicates can scan the source table; each batch queries only matching markets/identities and never drains the indexing backlog.",
-    "Full repository tests, full project lint, CI and commit hooks were not run. Existing production monitoring remains saved as paused; no scheduling or paid collection was enabled."
+    "Physical MySQL concurrent execution was unavailable locally; isolated PGlite worker tests, MySQL SQL/binding checks and independent lock/snapshot review were completed. Ordinary collector paths can still cause normal row contention; this change does not promise zero database waiting.",
+    "Source identity predicates may scan the keyword source table, but use nonlocking reads returning only requested groups. Reconciliation locks one bounded source PK batch.",
+    "Overview progress is partial while indexing remains active and is throttled between batches; it does not guarantee the entire index completes in 30 seconds.",
+    "Full repository tests, full lint, CI and commit hooks were not run. No production keyword removals or paid collection were used for acceptance."
   ],
   "paidCallsManuallyTriggeredForRelease": 0,
   "operator": "Codex",
-  "id": "20261204102655-1db3fc3d",
-  "builtAt": "2026-12-04T10:26:55.041Z",
-  "sourceDigest": "1db3fc3d18bed56f49306f294434b6766574849892c7353803032ec913c91b08"
+  "id": "20261204115400-566898ac",
+  "builtAt": "2026-12-04T11:54:00.147Z",
+  "sourceDigest": "566898ac2e10226e2026f023f3b645ade98fcb874dba518be410ac570752e8da"
 }
