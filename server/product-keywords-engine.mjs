@@ -45,7 +45,7 @@ export async function runProductKeywordJob(job, io) {
         if (result.metrics && result.metrics.market !== record.market)
           throw Error('关键词指标市场不匹配，未保存');
       } catch (error) {
-        await io.saveMetrics(naturalKey(record), { jobId: job.id, status: 'failed', message: String(error.message).slice(0, 700), finishedAt: io.now() });
+        await io.saveMetrics(naturalKey(record), { jobId: job.id, status: 'failed', message: String(error.message).slice(0, 700), finishedAt: io.now() }, undefined, record.id);
         throw error;
       }
       const collection = {
@@ -53,7 +53,7 @@ export async function runProductKeywordJob(job, io) {
         count: result.metrics ? 1 : 0, apiUnits: result.apiUnits,
         message: result.message, finishedAt: io.now(),
       };
-      await io.saveMetrics(naturalKey(record), collection, result.metrics);
+      await io.saveMetrics(naturalKey(record), collection, result.metrics, record.id);
       if (collection.status === 'partial') cp.failures.push(`${record.term}：来源只返回部分搜索指标`);
       cp.logs.push(`${record.term}：${result.message || '搜索指标查询完成'}；未采集趋势`);
       await io.saveCheckpoint(job, { ...cp, index: cp.index + 1 });

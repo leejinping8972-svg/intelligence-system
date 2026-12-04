@@ -1,5 +1,6 @@
 import { resourceCollectionTime, shanghaiDay } from './collection-time.mjs';
 import { weekStart } from './weekly-summary-domain.mjs';
+import { keywordFirstCollectionTime } from './keyword-first-seen.mjs';
 
 const kinds = ['keywords', 'ads', 'sites', 'products'];
 const batchName = (value) =>
@@ -10,7 +11,7 @@ const timestamp = (value) =>
   value && Number.isFinite(Date.parse(value))
     ? new Date(value).toISOString()
     : '';
-const firstTime = (kind, row) =>
+const firstTime = (kind, row) => kind === 'keywords' ? keywordFirstCollectionTime(row) :
   timestamp(row.discovery?.firstSeenAt) ||
   timestamp(row.firstSeenAt) ||
   (kind === 'sites'
@@ -129,7 +130,7 @@ export function conceptMonitorRows(state, now = Date.now(), onMembers, keywordMe
         counts[`${kind}Today`] = todayRows.length;
         const weekRows = rows.filter((row) => {
           const at = firstTime(kind, row);
-          return at && Date.parse(at) <= now && shanghaiDay(Date.parse(at)) >= week;
+          return at && (at.length === 10 ? at <= day : Date.parse(at) <= now) && shanghaiDay(Date.parse(at)) >= week;
         });
         counts[`${kind}Week`] = weekRows.length;
         members[kind] = {ids: rows.map(row => row.id), todayIds: todayRows.map(row => row.id), weekIds: weekRows.map(row => row.id), day, weekStart: week};

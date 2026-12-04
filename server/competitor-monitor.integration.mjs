@@ -166,7 +166,7 @@ const event = {
   targetId: target.id,
   market: 'US',
   itemId: item.id,
-  terms: ['creatine gummies'],
+  terms: ['creatine gummy'],
 };
 await persistObservation(
   c,

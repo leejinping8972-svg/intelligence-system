@@ -116,9 +116,11 @@ export function productKeywordIO(overrides = {}) {
       await io.putDocument('workspace_documents', `business:products:${product.id}`, product, false, c);
       return keywords;
     }),
-    saveMetrics: (key, state, metrics) => transaction(async (c) => {
-      const row = (await c.query('SELECT data FROM research_keywords WHERE natural_key=$1 FOR UPDATE', [key])).rows[0];
+    saveMetrics: (key, state, metrics, keywordId) => transaction(async (c) => {
+      const byId = keywordId ? (await c.query(`SELECT natural_key,data FROM research_keywords WHERE ${io.sql("data->>'id'", "JSON_UNQUOTE(JSON_EXTRACT(data,'$.id'))")}=$1 FOR UPDATE`, [keywordId])).rows[0] : null;
+      const row = byId || (await c.query('SELECT data FROM research_keywords WHERE natural_key=$1 FOR UPDATE', [key])).rows[0];
       if (!row) return;
+      key = byId?.natural_key || key;
       const record = { ...row.data, semrushCollection: state };
       if (metrics) {
         const { searchTrend: _trend, ...nonTrend } = metrics;

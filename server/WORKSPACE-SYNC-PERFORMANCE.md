@@ -51,3 +51,9 @@ node node_modules/vitest/vitest.mjs run tests/cloud-workspace.test.ts tests/work
 本机忽略目录 `.artifacts/` 保存 sync-feature-tests-final.log、lint-final.log、typecheck-final.log、build-final.log、benchmark-result.json、benchmark-candidate.log、sync-performance.test.ts、ui-server.mjs、ui-requests.json 和 ads-modal-ui.png。基线证据在 `.artifacts/baseline/.artifacts/`。原录制及可能含业务内容的诊断证据均不提交。
 
 本次没有部署。独立集成会话选定提交并发布后，应在同一浏览器按原操作重新录制，重点比较点击输入排队、长任务、GC 与接口响应等待；不能将合成本机结果写成已在线修复。
+
+## 关键词筛选读取（2026-12-04）
+
+关键词列表去重改为按市场与规范词形一次窗口排名，保留原入选状态、收藏、评分和ID优先级及直接ID查询；搜索/筛选/分页继续使用同一去重集合，中文译名仍从search_text检索。市场统计卡片按published修订与市场共享在途和完成结果，新的投影修订使缓存失效，失败不缓存；搜索、排序或翻页不再反复计算相同的全市场汇总，无schema或业务数据变更。
+
+隔离PGlite以2500条合成拼写变体对照旧testing查询，覆盖全部/中文搜索/市场/收藏/品类/入选/评分/直接ID，核对完整排序ID及分页；专项另覆盖旧记录身份回退及未知状态优先级。正式使用MySQL 8，适配器仅替换参数，窗口SQL与JSON方言已做静态检查；本机没有MySQL隔离运行环境，未实测正式查询或复现30秒超时，不能把本机PostgreSQL耗时声明为线上修复效果。还需发布后按实际数据验证超时及数据库负载，原30秒交互超时未延长。

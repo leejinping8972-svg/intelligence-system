@@ -86,6 +86,7 @@ export interface Keyword {
   series: number[];
   seedTerm?: string;
   seedTermZh?: string;
+  firstSeenAt?: string;
   collectedAt?: string;
   metrics?: KeywordMetrics;
   assessment?: KeywordAssessment;

@@ -32,13 +32,16 @@ test('list requests share in-flight status and overlap independent keyword reads
     statements.filter((s) => s.includes('FROM workspace_read_dirty')).length,
     1,
   );
-  // Each list has its filtered count and the market keyword summary.
-  assert.equal(statements.filter((s) => s.includes('COUNT(*)')).length, 4);
+  // Counts overlap status; market cards wait for its revision cache key.
+  assert.equal(statements.filter((s) => s.includes('COUNT(*)')).length, 2);
   release(/COUNT\(\*\)/, [{ total: 1 }]);
   release(/FROM workspace_read_versions/, [
     { collection: 'published', revision: 1 },
   ]);
   release(/FROM workspace_read_dirty/, []);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(statements.filter((s) => s.includes('COUNT(*)')).length, 4);
+  release(/COUNT\(\*\)/, [{ total: 1 }]);
   await new Promise((resolve) => setImmediate(resolve));
   release(/SELECT r.payload,/, [
     {

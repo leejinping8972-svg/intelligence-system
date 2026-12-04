@@ -66,6 +66,8 @@ import {
 } from './data';
 import { keywordJob, startKeywordJob, stopKeywordJob } from './keyword-jobs';
 import { keywordAssociationColumns } from './keyword-association-columns';
+import { keywordCollectionExport, keywordFirstCollectionLabel } from './keyword-collection-time';
+import { collectionTimeLabel } from './resource-metadata';
 import { keywordChineseName } from './keyword-names';
 import { dedupeKeywords, keywordIdentity } from './keyword-identity';
 import {
@@ -502,9 +504,14 @@ const columns = [
   { title: '来源', key: 'source', width: 105 },
   ...keywordAssociationColumns(serverMode, relatedCount),
   {
-    title: '抓取时间',
+    title: '首次采集时间（北京时间）',
+    key: 'firstSeenAt',
+    width: 160,
+  },
+  {
+    title: '最近采集时间（北京时间）',
     key: 'collectedAt',
-    width: 118,
+    width: 160,
     sortDirections: ['descend', 'ascend'] as ('descend' | 'ascend')[],
     sorter: serverMode
       ? true
@@ -831,7 +838,7 @@ async function exportKeywords() {
       标签: record.assessment.tags.join('、'),
       决策建议: record.assessment.recommendation,
       来源: record.source,
-      抓取时间: record.collectedAt || '',
+      ...keywordCollectionExport(record),
       趋势抓取时间: record.trendCollectedAt || '',
       评分模型: record.assessment.version,
       备注: record.reviewNote || '',
@@ -1308,8 +1315,11 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
                {{ relatedCount(record as Keyword, relatedCollection(column.key)) }} 条
              </Button>
            </template>
+          <template v-else-if="column.key === 'firstSeenAt'">
+            <span>{{ keywordFirstCollectionLabel(record) }}</span>
+          </template>
           <template v-else-if="column.key === 'collectedAt'">
-            <span>{{ formatTime(record.collectedAt) }}</span><Tooltip :title="formatTime(record.trendCollectedAt)">
+            <span>{{ collectionTimeLabel(record.collectedAt) }}</span><Tooltip :title="formatTime(record.trendCollectedAt)">
               <p class="hci-subtle">
                 趋势日期 {{ record.trendCollectedAt?.slice(0, 10) || '未记录' }}
               </p>
@@ -1690,7 +1700,7 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
           </div>
         </div>
         <p class="hci-subtle">
-          关键词抓取：{{ formatTime(detail.collectedAt) }}<br />趋势抓取：{{
+          趋势抓取：{{
             formatTime(detail.trendCollectedAt)
           }}
         </p>

@@ -83,6 +83,10 @@ test(
       const admin = { role: 'admin', username: 'qa' };
       const first = await api(input, admin);
       assert.equal((await api(input, admin)).id, first.id);
+      const initialStudy = (await api({ action: 'server_persona_detail', id: first.id }, admin)).study;
+      await db.query('INSERT INTO research_keywords(natural_key,data) VALUES($1,$2)', [
+        'legacy-persona-key', { id: 'persona-existing-canonical', term: initialStudy.queries[0].query.toUpperCase(), market: plan.market, source: 'synthetic prior', collectedAt: '2026-01-01T00:00:00.000Z', favorite: true },
+      ]);
       await db.query(
         'INSERT INTO workspace_documents(name,value) VALUES($1,$2)',
         [
@@ -118,6 +122,7 @@ test(
       assert.ok(progressJob.checkpoint.startedAt);
       assert.ok(progressJob.checkpoint.finishedAt);
       assert.equal(detail.study.businessSync.keywords.length, 5);
+      assert.ok(detail.study.businessSync.keywords.some(keyword => keyword.id === 'persona-existing-canonical'), 'persona publication uses the saved canonical ID despite a different input spelling and storage key');
       assert.equal(detail.study.businessSync.commentIds.length, 1);
       assert.equal(
         (await db.query('SELECT data FROM research_keywords')).rows.length,

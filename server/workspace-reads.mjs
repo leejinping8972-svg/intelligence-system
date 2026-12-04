@@ -24,6 +24,8 @@ import { keywordTrendList } from './keyword-trend-list.mjs';
 import { keywordMetricEvidence } from './keyword-metric-evidence.mjs';
 import { keywordVolumeSql } from './keyword-volume-sort.mjs';
 import { keywordIdentity, keywordIdentitySql } from './keyword-identity.mjs';
+import { keywordListWinners } from './keyword-list-winners.mjs';
+import { keywordFirstCollectionTime } from './keyword-first-seen.mjs';
 
 function keywordDifficultySql(sql) {
   return sql(
@@ -52,7 +54,7 @@ const collections = new Set([
   'advertisers',
   'insightReports',
 ]);
-const MODEL_VERSION = 'workspace-reads-v8-collection-time';
+const MODEL_VERSION = 'workspace-reads-v9-keyword-first-seen';
 const keywordAssociationSorts = new Map([
   ['relatedAds', 'ads'], ['relatedProducts', 'products'], ['relatedSites', 'sites'],
 ]);
@@ -81,7 +83,7 @@ const listKeys = {
   advertisers:
     'id pageId market name nameZh adId adIds adCount active stopped siteIds domains collectedAt dataNature',
   keywords:
-    'id term termZh batch directionDescription market category source growth seedTerm seedTermZh collectedAt metrics reviewStatus reviewNote favorite productIds siteIds updatedAt dataNature siteCollection adCollection semrushCollection trendStatus trendMessage trendCollectedAt discoveryStatus discoveryMessage',
+    'id term termZh batch directionDescription market category source growth seedTerm seedTermZh firstSeenAt collectedAt metrics reviewStatus reviewNote favorite productIds siteIds updatedAt dataNature siteCollection adCollection semrushCollection trendStatus trendMessage trendCollectedAt discoveryStatus discoveryMessage',
   products:
     'id title titleZh publicDataEvidence brand brandZh market category categoryZh form formZh size sizeZh price currency ingredient ingredientZh dose claim claimZh benefits benefitsZh benefitEvidence ingredientInsights formula siteId keywordIds keywordDerivation color imageUrl reviewed favorite firstSeenAt publishedAt evidenceUrl dataNature sourceProvider sourcePlatform sourceProductId sourceUrl sourceMetrics lastCollectedAt collectionFields dataCompletion discovery sourceMarket newProductClassifications sourceCategories',
   sites:
@@ -137,6 +139,7 @@ export function projectRecord(collection, value) {
     data.benefitEvidence = truncate(value.benefitEvidence, 1200);
   }
   if (collection === 'keywords') {
+    data.firstSeenAt = keywordFirstCollectionTime(value);
     data.keywordIdentity = keywordIdentity(value.term);
     data.assessment = assessKeyword(value);
     data.score = data.assessment.score;
@@ -389,6 +392,7 @@ export function createWorkspaceReads({
       return records.map((record) => ({ ...record, coreSummary: { ...record.coreSummary, related: map.get(record.id) } }));
     }
     if (collection === 'keywords') {
+      records = records.map((record) => ({ ...record, firstSeenAt: keywordFirstCollectionTime(record) }));
       records = await keywordMetricEvidence(records, pool, sql);
       const identities = [];
       const variantQueries = [...new Set(records.map(record => record.market))].map(market => {
@@ -835,16 +839,7 @@ export function createWorkspaceReads({
     // deterministic winner in list results until those source rows are
     // explicitly repaired, so pagination and totals cannot expose a duplicate.
     if (collection === 'keywords' && !input.keywordId) {
-      const identity = keywordIdentitySql(sql, 'r');
-      const duplicateIdentity = keywordIdentitySql(sql, 'd');
-      clauses.push(
-        `NOT EXISTS (SELECT 1 FROM workspace_read_rows d WHERE d.collection='keywords' AND d.market=r.market AND ${duplicateIdentity}=${identity} AND (\
-          ((CASE d.review_status WHEN 'selected' THEN 2 WHEN 'excluded' THEN 0 ELSE 1 END)>(CASE r.review_status WHEN 'selected' THEN 2 WHEN 'excluded' THEN 0 ELSE 1 END)) OR\
-          (d.review_status=r.review_status AND d.favorite>r.favorite) OR\
-          (d.review_status=r.review_status AND d.favorite=r.favorite AND COALESCE(d.score,-1)>COALESCE(r.score,-1)) OR\
-          (d.review_status=r.review_status AND d.favorite=r.favorite AND COALESCE(d.score,-1)=COALESCE(r.score,-1) AND d.id<r.id)\
-        ))`,
-      );
+      clauses.push(keywordListWinners(sql, input.market && input.market !== 'ALL' ? '$2' : ''));
     }
     const conceptCondition = conceptMemberCondition(input, collection, bind, sql);
     if (conceptCondition) clauses.push(conceptCondition);
@@ -997,6 +992,27 @@ export function createWorkspaceReads({
     const trends = new Map(rows.map(({ data }) => [data.id, keywordTrendList(data)]));
     return records.map((record) => ({ ...record, ...trends.get(record.id) }));
   }
+  const keywordSummaryCache = new Map();
+  function readKeywordSummary(query, current) {
+    const read = () => pool.query(
+      `SELECT COUNT(*) AS total,SUM(CASE WHEN r.grade IN ('A','B') THEN 1 ELSE 0 END) AS priority,SUM(CASE WHEN r.grade IS NULL OR r.grade='' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN r.review_status='selected' THEN 1 ELSE 0 END) AS selected FROM workspace_read_rows r WHERE ${query.where}`,
+      query.values,
+    );
+    const revision = current.revisions.published;
+    if (revision === undefined) return read();
+    // Search, sorting and pagination do not change the market-wide cards.
+    // Reuse their result (and in-flight query) until a projection is published.
+    const key = JSON.stringify([revision, query.values]);
+    if (!keywordSummaryCache.has(key)) {
+      const pending = read().catch((error) => {
+        if (keywordSummaryCache.get(key) === pending) keywordSummaryCache.delete(key);
+        throw error;
+      });
+      keywordSummaryCache.set(key, pending);
+      while (keywordSummaryCache.size > 20) keywordSummaryCache.delete(keywordSummaryCache.keys().next().value);
+    }
+    return keywordSummaryCache.get(key);
+  }
   async function list(input) {
     const query = filter(input);
     const keywordSummary = query.collection === 'keywords'
@@ -1010,16 +1026,14 @@ export function createWorkspaceReads({
       1,
       Math.min(1000000, Math.trunc(Number(input.page) || 1)),
     );
+    const currentStatus = status(input.collection);
     const [counted, current, marketSummary] = await Promise.all([
       pool.query(
         `SELECT COUNT(*) AS total FROM workspace_read_rows r WHERE ${query.where}`,
         query.values,
       ),
-      status(input.collection),
-      keywordSummary ? pool.query(
-        `SELECT COUNT(*) AS total,SUM(CASE WHEN r.grade IN ('A','B') THEN 1 ELSE 0 END) AS priority,SUM(CASE WHEN r.grade IS NULL OR r.grade='' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN r.review_status='selected' THEN 1 ELSE 0 END) AS selected FROM workspace_read_rows r WHERE ${keywordSummary.where}`,
-        keywordSummary.values,
-      ) : null,
+      currentStatus,
+      keywordSummary ? currentStatus.then((current) => readKeywordSummary(keywordSummary, current)) : null,
     ]);
     const total = Number(counted.rows[0].total);
     page = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));

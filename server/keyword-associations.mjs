@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import { cleanKeyword, keywordIdentity, naturalKey, normalizeTerm } from './domain.mjs';
+import { keywordIdentity, normalizeTerm } from './domain.mjs';
 import { siteKeywordProvenance } from './site-keyword-provenance.mjs';
+import { createKeywordSaver } from './keyword-store.mjs';
 
 const BUSINESS_COLLECTIONS = new Set(['ads', 'products', 'sites']);
+const associationKey = (term, market) => `${market}|${keywordIdentity(term)}`;
 
 function asObject(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -47,31 +49,23 @@ function stableBackfillId(market, term) {
 }
 
 async function ensureKeyword(connection, sql, index, term, market) {
-  const key = naturalKey({ term, market });
+  const key = associationKey(term, market);
   const existing = index.get(key);
   if (existing) return existing;
-  const record = cleanKeyword({
+  const record = {
     id: stableBackfillId(market, term),
     term,
     market,
     source: '历史业务关联补齐',
     reviewStatus: 'pending',
     dataNature: 'collected',
-  });
-  await connection.query(
-    sql(
-      'INSERT INTO research_keywords(natural_key,data) VALUES($1,$2) ON CONFLICT(natural_key) DO NOTHING',
-      'INSERT IGNORE INTO research_keywords(natural_key,data) VALUES($1,$2)',
-    ),
-    [key, record],
-  );
+  };
+  const value = await createKeywordSaver({ pool: connection, sql })(record, true, connection, { transactional: true });
   const result = await connection.query(
-    'SELECT data FROM research_keywords WHERE natural_key=$1 FOR UPDATE',
-    [key],
+    `SELECT natural_key FROM research_keywords WHERE ${sql("data->>'id'", "JSON_UNQUOTE(JSON_EXTRACT(data,'$.id'))")}=$1`,
+    [value.id],
   );
-  const row = result.rows[0];
-  const value = row?.data || record;
-  index.set(key, { key, data: value });
+  index.set(key, { key: result.rows[0].natural_key, data: value });
   return index.get(key);
 }
 
@@ -88,7 +82,7 @@ function appendUnique(target, values) {
 export async function reconcileKeywordAssociations({ connection, sql, putDocument }) {
   const keywordResult = await connection.query('SELECT natural_key,data FROM research_keywords');
   const keywordRows = keywordResult.rows;
-  const keywords = new Map(keywordRows.map((row) => [row.natural_key, { key: row.natural_key, data: asObject(row.data) }]));
+  const keywords = new Map(keywordRows.map((row) => [associationKey(row.data.term, row.data.market), { key: row.natural_key, data: asObject(row.data) }]));
   const keywordsById = new Map(keywordRows.map((row) => [row.data?.id, { key: row.natural_key, data: asObject(row.data) }]));
   const documentResult = await connection.query(
     "SELECT name,value FROM workspace_documents WHERE name LIKE 'business:%'",
@@ -111,7 +105,7 @@ export async function reconcileKeywordAssociations({ connection, sql, putDocumen
     if (!market) continue;
     const ids = new Set(Array.isArray(value.keywordIds) ? value.keywordIds.filter((id) => typeof id === 'string' && id) : []);
     for (const term of associationTerms(value)) {
-      const key = naturalKey({ term, market });
+      const key = associationKey(term, market);
       const before = keywords.has(key);
       const entry = await ensureKeyword(connection, sql, keywords, term, market);
       keywordsById.set(entry.data.id, entry);
@@ -147,9 +141,12 @@ export async function reconcileKeywordAssociations({ connection, sql, putDocumen
     }
   }
   for (const [key, data] of keywordUpdates) {
+    const current = (await connection.query('SELECT data FROM research_keywords WHERE natural_key=$1 FOR UPDATE', [key])).rows[0]?.data;
+    if (!current) continue;
+    const merged = { ...current, productIds: appendUnique(current.productIds, data.productIds || []), siteIds: appendUnique(current.siteIds, data.siteIds || []) };
     await connection.query(
       'UPDATE research_keywords SET data=$2,updated_at=now() WHERE natural_key=$1',
-      [key, data],
+      [key, merged],
     );
   }
   return { created, updated, keywords: keywords.size };
@@ -161,29 +158,15 @@ export async function ensureDirectKeywords({ connection, sql, terms, market }) {
     .values()]
     .filter(Boolean);
   if (normalized.length === 0) return [];
-  const existingResult = await connection.query(
-    `SELECT natural_key,data FROM research_keywords WHERE natural_key IN (${normalized.map((_, index) => `$${index + 1}`).join(',')})`,
-    normalized.map((term) => naturalKey({ term, market })),
-  );
-  const existing = new Map(existingResult.rows.map((row) => [row.natural_key, row.data]));
-  const result = [];
-  for (const term of normalized) {
-    const key = naturalKey({ term, market });
-    let data = existing.get(key);
-    if (!data) {
-      data = cleanKeyword({ term, market, source: '直接检索', dataNature: 'collected' });
-      await connection.query(
-        sql(
-          'INSERT INTO research_keywords(natural_key,data) VALUES($1,$2) ON CONFLICT(natural_key) DO NOTHING',
-          'INSERT IGNORE INTO research_keywords(natural_key,data) VALUES($1,$2)',
-        ),
-        [key, data],
-      );
-      const inserted = await connection.query('SELECT data FROM research_keywords WHERE natural_key=$1', [key]);
-      data = inserted.rows[0]?.data || data;
-      existing.set(key, data);
-    }
-    result.push({ id: data.id, term: data.term, market: data.market, naturalKey: key });
+  const save = createKeywordSaver({ pool: connection, sql });
+  const result = new Map();
+  for (const term of normalized.toSorted((a, b) => keywordIdentity(a).localeCompare(keywordIdentity(b)))) {
+    const data = await save({ term, market, source: '直接检索', dataNature: 'collected' }, true, connection, { transactional: true });
+    const saved = await connection.query(
+      `SELECT natural_key FROM research_keywords WHERE ${sql("data->>'id'", "JSON_UNQUOTE(JSON_EXTRACT(data,'$.id'))")}=$1`,
+      [data.id],
+    );
+    result.set(keywordIdentity(term), { id: data.id, term: data.term, market: data.market, naturalKey: saved.rows[0].natural_key });
   }
-  return result;
+  return normalized.map((term) => result.get(keywordIdentity(term)));
 }
