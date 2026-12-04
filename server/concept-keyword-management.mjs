@@ -7,6 +7,16 @@ import { conceptMemberKey } from './concept-members.mjs';
 import { CONCEPT_TASKS, conceptTaskRows } from './concept-monitor-tasks.mjs';
 import { keywordIdentity } from './keyword-identity.mjs';
 import { conceptMonitorRows } from './concept-monitor-domain.mjs';
+import {
+  conceptKeywordField,
+  conceptKeywordProjection,
+  conceptKeywordSearch,
+  createConceptReadGate,
+} from './concept-keyword-queries.mjs';
+import {
+  conceptMonitorProjection,
+  compactConceptRecord,
+} from './concept-monitor-records.mjs';
 
 export function matchConceptSeeds(keywords, records) {
   if (
@@ -55,6 +65,7 @@ export async function mergeConceptKeywordSettings(
   sources,
   target,
   aliases,
+  sql = (postgres) => postgres,
 ) {
   if (!Object.keys(settings.keywordMembership || {}).length)
     return settings.keywordMembership;
@@ -62,16 +73,25 @@ export async function mergeConceptKeywordSettings(
     ...sources,
     canonicalBatch(target, settings.aliases),
   ]);
-  const saved = await connection.query(
-    "SELECT collection,payload FROM workspace_read_rows WHERE collection IN ('keywords','ads') ORDER BY collection,id",
-  );
+  const savedRows = [];
+  for (const kind of ['keywords', 'ads']) {
+    const result = await connection.query(
+      `SELECT ${conceptMonitorProjection(sql, kind)} AS payload FROM workspace_read_rows WHERE collection=$1 ORDER BY id`,
+      [kind],
+    );
+    for (const row of result.rows)
+      savedRows.push({
+        collection: kind,
+        payload: compactConceptRecord(kind, row.payload),
+      });
+  }
   const rawKeywords = (
     await connection.query(
-      'SELECT data FROM research_keywords ORDER BY natural_key',
+      `SELECT ${conceptMonitorProjection(sql, 'keywords', 'data')} AS payload FROM research_keywords ORDER BY natural_key`,
     )
-  ).rows.map((row) => row.data);
+  ).rows.map((row) => compactConceptRecord('keywords', row.payload));
   const keywords = new Map(
-    saved.rows
+    savedRows
       .filter((row) => row.collection === 'keywords')
       .map((row) => [row.payload.id, row.payload]),
   );
@@ -80,7 +100,7 @@ export async function mergeConceptKeywordSettings(
     keywords: [...keywords.values()].map((record) =>
       batchRecord('keywords', record, settings.aliases),
     ),
-    ads: saved.rows
+    ads: savedRows
       .filter((row) => row.collection === 'ads')
       .map((row) => batchRecord('ads', row.payload, settings.aliases)),
   };
@@ -125,7 +145,25 @@ export async function mergeConceptKeywordSettings(
   return membership;
 }
 
-export function createConceptKeywordManagement({ pool }) {
+export function createConceptKeywordManagement({
+  pool,
+  sql = (postgres) => postgres,
+}) {
+  const reads = createConceptReadGate();
+  const scopeReads = createConceptReadGate();
+  let scopeSequence = 0;
+  async function readScope(action) {
+    const versions = await pool.query(
+      "SELECT collection,revision FROM workspace_read_versions WHERE collection IN ('keywords','published') ORDER BY collection",
+    );
+    if (action === 'server_concept_seed_match')
+      return JSON.stringify(versions.rows);
+    const revisions = await pool.query(
+      `SELECT name,revision AS document_revision,${sql("value->>'revision'", "JSON_UNQUOTE(JSON_EXTRACT(value,'$.revision'))")} AS value_revision FROM workspace_documents WHERE name IN ($1,$2) ORDER BY name`,
+      [BATCH_SETTINGS, CONCEPT_TASKS],
+    );
+    return JSON.stringify([versions.rows, revisions.rows]);
+  }
   const document = async (connection, name) =>
     (
       await connection.query(
@@ -164,9 +202,9 @@ export function createConceptKeywordManagement({ pool }) {
   async function records(connection = pool) {
     return (
       await connection.query(
-        'SELECT data FROM research_keywords ORDER BY natural_key',
+        `SELECT ${conceptKeywordField(sql, 'term')} AS term FROM research_keywords r ORDER BY natural_key`,
       )
-    ).rows.map((row) => row.data);
+    ).rows;
   }
   async function match(keywords, connection = pool) {
     return matchConceptSeeds(keywords, await records(connection));
@@ -193,7 +231,7 @@ export function createConceptKeywordManagement({ pool }) {
       filterExistingKeywords: true,
     };
   }
-  async function action(input) {
+  async function readKeywords(input) {
     if (input.action === 'server_concept_seed_match')
       return match(input.keywords);
     const available = await tasks();
@@ -210,7 +248,42 @@ export function createConceptKeywordManagement({ pool }) {
     const batch = canonicalBatch(input.batch, available.settings.aliases);
     if (!available.tasks.some((task) => task.batch === batch))
       throw Error('概念任务已不存在，请刷新看板');
-    const all = await records();
+    const search = String(input.search || '')
+      .normalize('NFKC')
+      .trim()
+      .toLowerCase()
+      .slice(0, 100);
+    const query = conceptKeywordSearch(sql, search);
+    const counted = await pool.query(
+      `SELECT COUNT(*) AS total FROM research_keywords r WHERE ${query.where}`,
+      query.values,
+    );
+    const total = Number(counted.rows[0]?.total) || 0;
+    const pageSize = Math.max(
+      1,
+      Math.min(100, Math.floor(Number(input.pageSize) || 20)),
+    );
+    const page = Math.max(
+      1,
+      Math.min(
+        Math.ceil(total / pageSize) || 1,
+        Math.floor(Number(input.page) || 1),
+      ),
+    );
+    const rows = (
+      await pool.query(
+        `SELECT ${conceptKeywordProjection(sql)} FROM research_keywords r WHERE ${query.where} ORDER BY natural_key LIMIT $${query.values.length + 1} OFFSET $${query.values.length + 2}`,
+        [...query.values, pageSize, (page - 1) * pageSize],
+      )
+    ).rows.map((row) => row.keyword);
+    const result = {
+      rows,
+      total,
+      page,
+      pageSize,
+      revision: available.settings.revision || 0,
+    };
+    if (input.includeSelected !== true) return result;
     const ids = new Set();
     for (const name of new Set([
       batch,
@@ -224,52 +297,71 @@ export function createConceptKeywordManagement({ pool }) {
       );
       for (const id of members?.ids || []) ids.add(id);
     }
-    for (const record of all)
-      if (canonicalBatch(record.batch, available.settings.aliases) === batch)
-        ids.add(record.id);
     const override = conceptKeywordMembership(available.settings).get(batch);
     for (const id of override?.addIds || []) ids.add(id);
     for (const id of override?.removeIds || []) ids.delete(id);
-    const selectedKeywords = all.filter((record) => ids.has(record.id));
-    const search = String(input.search || '')
-      .normalize('NFKC')
-      .trim()
-      .toLowerCase()
-      .slice(0, 100);
-    const filtered = all.filter(
-      (record) =>
-        !search ||
-        [
-          record.term,
-          record.termZh,
-          record.seedTerm,
-          record.batch,
-          record.market,
-        ].some((value) =>
-          String(value || '')
-            .toLowerCase()
-            .includes(search),
-        ),
-    );
-    const pageSize = Math.max(
-      1,
-      Math.min(100, Math.floor(Number(input.pageSize) || 20)),
-    );
-    const page = Math.max(
-      1,
-      Math.min(
-        Math.ceil(filtered.length / pageSize) || 1,
-        Math.floor(Number(input.page) || 1),
+    // Read only distinct short batch labels to preserve JS canonicalization,
+    // including historical NFKC/whitespace spellings that SQL cannot normalize.
+    const batches = (
+      await pool.query(
+        `SELECT DISTINCT ${conceptKeywordField(sql, 'batch')} AS batch FROM research_keywords r`,
+      )
+    ).rows
+      .map((row) => row.batch)
+      .filter(
+        (name) => canonicalBatch(name, available.settings.aliases) === batch,
+      );
+    const values = [];
+    const bind = (value) => `$${values.push(value)}`;
+    const conditions = [];
+    if (ids.size)
+      conditions.push(
+        `${conceptKeywordField(sql, 'id')} IN (${[...ids].map(bind).join(',')})`,
+      );
+    if (batches.length)
+      conditions.push(
+        `${conceptKeywordField(sql, 'batch')} IN (${batches.map(bind).join(',')})`,
+      );
+    const removed = [...(override?.removeIds || [])];
+    const where = `(${conditions.join(' OR ') || '1=0'})${removed.length ? ` AND ${conceptKeywordField(sql, 'id')} NOT IN (${removed.map(bind).join(',')})` : ''}`;
+    result.selectedKeywords = (
+      await pool.query(
+        `SELECT ${conceptKeywordProjection(sql)} FROM research_keywords r WHERE ${where} ORDER BY natural_key`,
+        values,
+      )
+    ).rows.map((row) => row.keyword);
+    return result;
+  }
+  async function action(input) {
+    const request = {
+      action: input.action,
+      batch: input.batch,
+      search: String(input.search || '')
+        .normalize('NFKC')
+        .trim()
+        .toLowerCase()
+        .slice(0, 100),
+      page: Math.max(1, Math.floor(Number(input.page) || 1)),
+      pageSize: Math.max(
+        1,
+        Math.min(100, Math.floor(Number(input.pageSize) || 20)),
       ),
-    );
-    return {
-      rows: filtered.slice((page - 1) * pageSize, page * pageSize),
-      selectedKeywords,
-      total: filtered.length,
-      page,
-      pageSize,
-      revision: available.settings.revision || 0,
+      // Already-open clients predate this flag and require the initial list.
+      // Updated clients explicitly send false for searches and later pages.
+      includeSelected: input.includeSelected !== false,
+      ...(input.action === 'server_concept_seed_match'
+        ? { keywords: input.keywords }
+        : {}),
     };
+    // Read current scalar revisions for every caller before sharing heavy work.
+    // Metadata reads have their own bounded queue and are never deduplicated:
+    // a new caller after a write must not inherit an older in-flight scope.
+    const scope = await scopeReads.run(++scopeSequence, () =>
+      readScope(request.action),
+    );
+    return reads.run(JSON.stringify([scope, request]), () =>
+      readKeywords(request),
+    );
   }
   return { action, match, resolve, prepare, records };
 }

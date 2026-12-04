@@ -82,7 +82,7 @@ export function createCollectionBatchAction({
         sources,
         input.target,
       );
-      const keywordMembership = await mergeConceptKeywordSettings(c, previous, sources, target, aliases);
+      const keywordMembership = await mergeConceptKeywordSettings(c, previous, sources, target, aliases, sql);
       const changed = { keywords: 0, ads: 0 };
       // Rewrite only current affiliations. Related records are retained, never moved by proximity.
       // The identity map also covers not-yet-indexed data and late writes from old jobs.
