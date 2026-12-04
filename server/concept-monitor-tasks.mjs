@@ -71,17 +71,20 @@ export function createConceptTaskManagement({
   unlock,
   requireAdmin,
 }) {
-  const read = async (c, name) =>
+  const read = async (c, name, forUpdate = false) =>
     (
-      await c.query('SELECT value FROM workspace_documents WHERE name=$1', [
-        name,
-      ])
+      await c.query(
+        `SELECT value FROM workspace_documents WHERE name=$1${forUpdate ? ' FOR UPDATE' : ''}`,
+        [name],
+      )
     ).rows[0]?.value;
   async function settingsForUpdate(c) {
     await c.query(
       sql(
         'INSERT INTO workspace_documents(name,value) VALUES($1,$2) ON CONFLICT(name) DO NOTHING',
-        'INSERT IGNORE INTO workspace_documents(name,value) VALUES($1,$2)',
+        // Take an exclusive lock directly, avoiding duplicate-insert shared
+        // locks that concurrent metadata writers would both need to upgrade.
+        'INSERT INTO workspace_documents(name,value) VALUES($1,$2) ON DUPLICATE KEY UPDATE name=VALUES(name)',
       ),
       [BATCH_SETTINGS, { revision: 0, aliases: {}, history: [] }],
     );
@@ -97,7 +100,9 @@ export function createConceptTaskManagement({
   async function register(input, job, c) {
     if (!batchName(input.batch) || input.existingRecords) return;
     const settings = await settingsForUpdate(c);
-    const registry = (await read(c, CONCEPT_TASKS)) || { tasks: [] };
+    // A submission may already have a MySQL repeatable-read snapshot. Locking
+    // reads use the current registry, including deletions committed since then.
+    const registry = (await read(c, CONCEPT_TASKS, true)) || { tasks: [] };
     const batch = canonicalBatch(input.batch, settings.aliases);
     if (input.conceptTask) {
       const saved = await c.query("SELECT payload FROM workspace_statistic_rows WHERE kind='concept-monitor' AND market='ALL' AND variant='all'");
@@ -159,14 +164,19 @@ export function createConceptTaskManagement({
     let held = false;
     let started = false;
     try {
-      held = await lock(c, 'workspace-reads', { waitMs: 5000 });
-      if (!held) throw Error('后台索引正在更新，请稍后重试');
+      // Hiding is metadata-only: the settings row lock below serializes task
+      // changes, and every read filters the registry over the published index.
+      // Only edits touch materialized labels/members and need the index lock.
+      if (updating) {
+        held = await lock(c, 'workspace-reads', { waitMs: 5000 });
+        if (!held) throw Error('后台索引正在更新，请稍后重试');
+      }
       await c.query('BEGIN');
       started = true;
       const settings = await settingsForUpdate(c);
       if (input.expectedRevision !== settings.revision)
         throw Error('任务已发生变化，请刷新看板后重试');
-      const registry = (await read(c, CONCEPT_TASKS)) || { tasks: [] };
+      const registry = (await read(c, CONCEPT_TASKS, true)) || { tasks: [] };
       const stored = (
         await c.query(
           "SELECT market,payload FROM workspace_statistic_rows WHERE kind='concept-monitor' AND variant='all' ORDER BY position",
@@ -298,13 +308,16 @@ export function createConceptTaskManagement({
             ],
           );
       }
-      await putDocument(
-        'workspace_documents',
-        'read:concept-monitor-version',
-        { version: 0 },
-        false,
-        c,
-      );
+      // Hidden tasks are filtered immediately without rebuilding summaries.
+      // Leave the worker's marker alone so deletes cannot wait on its writes.
+      if (updating)
+        await putDocument(
+          'workspace_documents',
+          'read:concept-monitor-version',
+          { version: 0 },
+          false,
+          c,
+        );
       if (updating && (addIds.length || removeIds.length)) {
         const { createConceptMonitor } = await import('./concept-monitor.mjs');
         await createConceptMonitor({ pool, sql, putDocument }).rebuild(c, `concept-edit:${revision}`);
