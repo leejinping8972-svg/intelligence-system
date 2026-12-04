@@ -20,6 +20,7 @@ import {
   Drawer,
   Input,
   message,
+  Modal,
   Select,
   Table,
   Tooltip,
@@ -73,6 +74,12 @@ import { collectionTimeOrder } from './resource-metadata';
 
 const router = useRouter();
 const ids = ref<string[]>([]);
+const reviewSaving = ref(false);
+const removalOpen = ref(false);
+const removalIds = ref<string[]>([]);
+const removalError = ref('');
+let removalScope = '';
+let removalMarket = state.market;
 const search = listMemory.field('search', '');
 const status = listMemory.field('status', 'ALL');
 const page = listMemory.field('page', 1);
@@ -156,6 +163,36 @@ const active = (r: Keyword) =>
   ['queued', 'running'].includes(r.siteCollection?.status || '');
 const adActive = (r: Keyword) =>
   ['queued', 'running'].includes(r.adCollection?.status || '');
+function removalRecords(keys: string[]) {
+  if (!keys.length) throw new Error('请先选择要移出的关键词');
+  const recordsById = new Map(state.keywords.map((record) => [record.id, record]));
+  const records = keys.map((id) => recordsById.get(id));
+  if (records.some((record) => !record || record.dataNature === 'demo'))
+    throw new Error('部分关键词已变化，请刷新后重新选择');
+  if (records.some((record) => active(record!) || adActive(record!)))
+    throw new Error('所选关键词中仍有等待或采集中的广告、站点任务，请完成或取消后再移出');
+  return records as Keyword[];
+}
+const removalBlockedReason = computed(() => {
+  try {
+    removalRecords(ids.value);
+    return '';
+  } catch (error) {
+    return (error as Error).message;
+  }
+});
+const removalRowSelection = computed(() => ({
+  ...rowSelection.value,
+  getCheckboxProps: (record: Keyword) => ({
+    disabled: reviewSaving.value || removalOpen.value || record.dataNature === 'demo',
+  }),
+  onChange: (keys: (number | string)[]) => {
+    if (!reviewSaving.value && !removalOpen.value) rowSelection.value.onChange(keys);
+  },
+  onSelectAll: (checked: boolean) => {
+    if (!reviewSaving.value && !removalOpen.value) rowSelection.value.onSelectAll(checked);
+  },
+}));
 const collectionSelection = computed(() =>
   selected.value.filter((k) => ids.value.includes(k.id)),
 );
@@ -184,8 +221,14 @@ watch(
 watch([search, status, () => state.market], () => {
   page.value = 1;
   ids.value = [];
+  removalOpen.value = false;
+  removalIds.value = [];
+  removalError.value = '';
 });
 watch(selected, () => {
+  // Review saves are optimistic and may fail after only some batches commit.
+  // Keep the explicitly confirmed selection available for retry in the dialog.
+  if (removalOpen.value) return;
   ids.value = ids.value.filter((id) => selected.value.some((k) => k.id === id));
 });
 function relatedCount(record: Keyword, collection: 'ads' | 'products' | 'sites') {
@@ -248,9 +291,65 @@ function tableChange(...args: Parameters<typeof remote.tableChange>) {
   remote.tableChange(args[0], args[1], sorter.order ? sorter : { columnKey: 'score', order: 'descend' });
   if (previousSort !== `${remote.sort.value}:${remote.order.value}`) page.value = 1;
 }
-const reviewSaving = ref(false);
-async function remove(r: Keyword) {
+const currentRemovalScope = () => JSON.stringify([state.market, search.value, status.value]);
+function beginBulkRemoval() {
+  if (reviewSaving.value || removalOpen.value) return;
+  try {
+    const keys = [...new Set(ids.value)];
+    removalRecords(keys);
+    removalIds.value = keys;
+    removalError.value = '';
+    removalScope = currentRemovalScope();
+    removalMarket = state.market;
+    removalOpen.value = true;
+  } catch (error) {
+    message.error((error as Error).message);
+  }
+}
+function closeBulkRemoval() {
   if (reviewSaving.value) return;
+  removalOpen.value = false;
+  removalIds.value = [];
+  removalError.value = '';
+}
+async function removeSelected() {
+  if (reviewSaving.value || !removalOpen.value) return;
+  const keys = [...removalIds.value];
+  const scope = removalScope;
+  const market = removalMarket;
+  let savingStarted = false;
+  reviewSaving.value = true;
+  removalError.value = '';
+  try {
+    removalRecords(keys);
+    savingStarted = true;
+    await saveKeywordReviews(keys, 'pending');
+    audit('批量移出入选关键词', `共 ${keys.length} 个关键词`, market);
+    if (scope === currentRemovalScope()) {
+      const removed = new Set(keys);
+      ids.value = ids.value.filter((id) => !removed.has(id));
+      removalOpen.value = false;
+      removalIds.value = [];
+      if (serverMode) await remote.reload(true);
+    }
+    message.success(`已将 ${keys.length} 个关键词移出入选列表，采集结果保留`);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : '移出失败，请重试';
+    const errorText = savingStarted
+      ? `移出尚未全部确认，部分关键词可能已移出。${detail}；可重试确认全部所选关键词。`
+      : detail;
+    if (removalOpen.value && scope === currentRemovalScope()) {
+      removalError.value = errorText;
+      ids.value = keys;
+    } else {
+      message.error(errorText);
+    }
+  } finally {
+    reviewSaving.value = false;
+  }
+}
+async function remove(r: Keyword) {
+  if (reviewSaving.value || removalOpen.value) return;
   reviewSaving.value = true;
   try {
     await saveKeywordReviews([r.id], 'pending');
@@ -353,10 +452,21 @@ async function exportSelectedKeywords() {
       <SelectionBar
         :count="ids.length"
         :total="serverMode ? remote.total.value : selectable.length"
+        :busy="reviewSaving || removalOpen"
         @all="selectAll"
         @clear="clear"
       >
         <KeywordNamesDialog :ids="ids" />
+        <Button
+          danger
+          size="small"
+          :title="removalBlockedReason || '将所选关键词移出入选列表，保留采集结果'"
+          :disabled="reviewSaving || removalOpen || !!removalBlockedReason"
+          :loading="reviewSaving && removalOpen"
+          @click="beginBulkRemoval"
+        >
+          批量移出入选（{{ ids.length }}）
+        </Button>
       </SelectionBar>
       <WorkspaceReadStatus :error="remote.error.value" :loading="remote.loading.value" @retry="remote.reload(true)" />
       <CoreListControls v-model:period="corePeriod" kind="keywords" />
@@ -371,7 +481,7 @@ async function exportSelectedKeywords() {
         "
         row-key="id"
         :scroll="{ x: 'max-content' }"
-        :row-selection="rowSelection"
+        :row-selection="removalRowSelection"
         :pagination="{
           total: serverMode ? remote.total.value : rows.length,
           current: page,
@@ -526,7 +636,7 @@ async function exportSelectedKeywords() {
             <Button
               type="link"
               :disabled="
-                active(record as Keyword) || adActive(record as Keyword)
+                reviewSaving || removalOpen || active(record as Keyword) || adActive(record as Keyword)
               "
               @click="remove(record as Keyword)"
             >
@@ -536,6 +646,25 @@ async function exportSelectedKeywords() {
         </template>
       </Table>
     </section>
+    <Modal
+      :open="removalOpen"
+      title="批量移出入选关键词"
+      width="min(540px, calc(100vw - 32px))"
+      :confirm-loading="reviewSaving"
+      :closable="!reviewSaving"
+      :keyboard="!reviewSaving"
+      :mask-closable="!reviewSaving"
+      :cancel-button-props="{ disabled: reviewSaving }"
+      :ok-button-props="{ danger: true, disabled: reviewSaving || !removalIds.length }"
+      :ok-text="removalError ? '重试移出' : '确认移出'"
+      cancel-text="取消"
+      @ok="removeSelected"
+      @cancel="closeBulkRemoval"
+    >
+      <p>确认将所选 {{ removalIds.length }} 个关键词移出入选列表？</p>
+      <p class="hci-subtle">关键词资料和已采集的商品、广告、独立站等结果会保留，可在概念研究中重新入选。</p>
+      <Alert v-if="removalError" type="error" :message="removalError" show-icon />
+    </Modal>
     <Drawer :open="!!evidenceKeyword" title="关键词数据与来源" width="min(940px, 100vw)" @close="evidenceKeyword = undefined"><CoreMetricsPanel v-if="evidenceKeyword" kind="keywords" :record="evidenceKeyword" /></Drawer>
   </main>
 </template>
