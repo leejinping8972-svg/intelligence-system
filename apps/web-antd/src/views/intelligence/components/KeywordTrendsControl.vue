@@ -42,6 +42,10 @@ const marketLabels: Record<string, string> = { US: '美国', MX: '墨西哥', VN
 const acknowledged = ref(false);
 const busy = ref(false);
 const loaded = ref(false);
+const planLoading = ref(false);
+const planError = ref('');
+const planConfigured = ref(false);
+const savedPlan = ref<Pick<TrendPlan, 'enabled' | 'time'>>();
 const legacyPlan = ref<LegacyDailyPlan>();
 const legacyError = ref('');
 const legacyLoading = ref(false);
@@ -74,6 +78,16 @@ const sources = [
 ];
 const sourceLabels = Object.fromEntries(sources.map((s) => [s.value, s.label]));
 const admin = computed(() => session.user?.role === 'admin');
+const canEditPlan = computed(() => admin.value && loaded.value && !planLoading.value && !planError.value && !busy.value);
+const savedPlanMessage = computed(() =>
+  requiresReview.value ? '旧版每日计划等待确认' : !planConfigured.value ? '尚未保存每日监测计划' :
+    savedPlan.value?.enabled ? '每日监测已启用' : '每日监测已保存为暂停',
+);
+const savedPlanDescription = computed(() =>
+  requiresReview.value ? '原执行时间、市场和采集设置已保留并载入；核对后确认额度并保存，无需重新填写。' :
+    !planConfigured.value ? '关键词入选不会自动开启每日采集。首次启用并保存后，系统会持续使用该计划，无需每天重新设置。' :
+      `已载入服务器保存的配置（北京时间 ${savedPlan.value?.time || ''}），无需重新设置任务。${savedPlan.value?.enabled ? '每日按计划市场的全部已入选关键词执行，与表格勾选无关。' : '恢复每日采集时，启用开关并保存即可；原设置会保留。'}`,
+);
 const searchPages = computed(
   () =>
     props.ids.length *
@@ -101,21 +115,35 @@ const statusLabels: Record<string, string> = {
 };
 let timer: ReturnType<typeof setInterval> | undefined;
 let active = false;
+let refreshVersion = 0;
 async function refresh(reset = false) {
   if (!cloudWorkspace.ready) return;
+  const version = ++refreshVersion;
+  const readPlan = reset || !loaded.value;
+  if (readPlan) {
+    loaded.value = false;
+    planLoading.value = true;
+    planError.value = '';
+  }
   try {
     const value = await loadSocialTrends(props.visibleIds);
+    if (version !== refreshVersion) return;
     run.value = value.run;
     relatedRun.value = value.relatedRun || null;
     requiresReview.value = value.requiresPlanReview === true;
     consolidation.value = value.dailyConsolidation || undefined;
-    if (reset || !loaded.value) {
+    if (readPlan) {
       Object.assign(plan, value.plan);
+      savedPlan.value = { enabled: value.plan.enabled, time: value.plan.time };
+      planConfigured.value = value.planConfigured !== false;
       acknowledged.value = false;
     }
     loaded.value = true;
-  } catch {
-    /* Shared state keeps the last successful summary and visible error. */
+  } catch (cause) {
+    if (version === refreshVersion && readPlan)
+      planError.value = cause instanceof Error ? cause.message : '每日监测计划读取失败';
+  } finally {
+    if (version === refreshVersion) planLoading.value = false;
   }
 }
 function activate() {
@@ -146,6 +174,9 @@ watch(
 );
 async function show() {
   open.value = true;
+  loaded.value = false;
+  planLoading.value = true;
+  planError.value = '';
   consolidating.value = false;
   await Promise.all([refresh(true), loadLegacy()]);
 }
@@ -169,7 +200,10 @@ function loadLegacySettings() {
   acknowledged.value = false;
 }
 async function submit(kind: 'collect' | 'save') {
+  if (!canEditPlan.value) return;
   busy.value = true;
+  // A snapshot already in flight must not replace a newly acknowledged save.
+  refreshVersion++;
   try {
     if (kind === 'collect') {
       await cloudRequest('server_keyword_trends_collect', {
@@ -179,13 +213,17 @@ async function submit(kind: 'collect' | 'save') {
       });
       message.success('已提交后台；本日相同来源和周期不会重复采集');
     } else {
-      await cloudRequest('server_keyword_trends_save', {
+      const result = await cloudRequest<{ plan: TrendPlan }>('server_keyword_trends_save', {
         plan: { ...plan, budgetAcknowledged: acknowledged.value },
         ...(consolidating.value ? {
           consolidateDailyDiscovery: true,
           dailyDiscoveryVersion: legacyPlan.value?.updatedAt || '',
         } : {}),
       });
+      Object.assign(plan, result.plan);
+      savedPlan.value = { enabled: result.plan.enabled, time: result.plan.time };
+      planConfigured.value = true;
+      requiresReview.value = false;
       message.success(
         consolidating.value ? '每日发现已合并，统一自动计划次日生效' : plan.enabled ? '已保存入选关键词每日监测计划' : '每日监测计划已暂停',
       );
@@ -215,6 +253,10 @@ async function submit(kind: 'collect' | 'save') {
     :mask-closable="!busy"
     :body-style="{ maxHeight: '70vh', overflowY: 'auto' }"
   >
+    <Alert v-if="planLoading" type="info" show-icon message="正在读取已保存的每日监测计划…" role="status" />
+    <Alert v-if="planError" type="error" show-icon :message="planError" role="alert">
+      <template #description><Button @click="refresh(true)">重试读取每日监测计划</Button></template>
+    </Alert>
     <Alert
       v-if="socialTrends.error"
       type="error"
@@ -231,8 +273,9 @@ async function submit(kind: 'collect' | 'save') {
       v-if="requiresReview"
       type="warning"
       show-icon
-      message="旧版每日计划不再自动执行，请确认历史回查预算并保存新方案。旧请求不会重放。"
+      message="旧版每日计划已暂停自动执行，原配置已保留并载入。核对后确认历史回查额度并保存，旧请求不会重放。"
     />
+    <Alert v-if="loaded" :type="savedPlan?.enabled && !requiresReview ? 'success' : 'info'" show-icon :message="savedPlanMessage" :description="savedPlanDescription" />
     <Alert v-if="legacyError" type="error" show-icon :message="legacyError">
       <template #description><Button :loading="legacyLoading" @click="loadLegacy">重试读取原每日发现计划</Button></template>
     </Alert>
@@ -243,7 +286,7 @@ async function submit(kind: 'collect' | 'save') {
       :message="`原每日发现计划${legacyPlan.enabled ? '仍在启用' : '已暂停'}，商品和广告发现已纳入下方每日关联采集`"
       description="可载入原设置，核对时间、市场、商品来源和数量后保存合并。合并会暂停原计划，当日未排队步骤停止，已排队任务继续；统一自动计划次日生效，历史记录保留。"
     >
-      <template #action><Button :disabled="!admin || busy || !loaded" @click="loadLegacySettings">载入原每日发现设置</Button></template>
+      <template #action><Button :disabled="!canEditPlan" @click="loadLegacySettings">载入原每日发现设置</Button></template>
     </Alert>
     <Alert v-if="consolidating" type="info" show-icon message="已载入设置，尚未保存合并；请核对下方配置并重新确认额度。"
       description="市场和商品来源会合并为统一范围，所选来源覆盖全部所选市场；执行时间、广告状态和数量使用原每日发现设置。原趋势计划未启用时，载入设置不会新增趋势来源。" />
@@ -254,13 +297,13 @@ async function submit(kind: 'collect' | 'save') {
       :message="`每日发现已合并，统一自动计划从 ${consolidation.effectiveDay} 起生效`"
       description="当日已排队任务继续，未排队步骤停止。手动采集仍需明确勾选关键词和确认额度。"
     />
-    <Form layout="vertical" class="trend-plan-form">
+    <Form v-if="loaded && !planError" layout="vertical" class="trend-plan-form" :aria-busy="planLoading">
       <Form.Item label="趋势采集来源（每日只做关联发现时可留空）">
         <Select
           v-model:value="plan.sources"
           mode="multiple"
           :options="sources"
-          :disabled="!admin || busy"
+          :disabled="!canEditPlan"
         />
       </Form.Item>
       <div class="trend-plan-grid">
@@ -270,7 +313,7 @@ async function submit(kind: 'collect' | 'save') {
             v-model:value="plan.maxPages"
             :min="1"
             :max="100"
-            :disabled="!admin || busy"
+            :disabled="!canEditPlan"
           />
         </Form.Item>
       </div>
@@ -287,8 +330,7 @@ async function submit(kind: 'collect' | 'save') {
           type="primary"
           :loading="busy"
           :disabled="
-            !admin ||
-            !loaded ||
+            !canEditPlan ||
             !ids.length ||
             ids.length > 100 ||
             !plan.sources.length ||
@@ -307,7 +349,8 @@ async function submit(kind: 'collect' | 'save') {
         <Form.Item label="入选关键词每日监测">
           <Switch
             v-model:checked="plan.enabled"
-            :disabled="!admin || busy"
+            :disabled="!canEditPlan"
+            aria-label="入选关键词每日监测"
             checked-children="启用"
             un-checked-children="暂停"
           />
@@ -316,7 +359,7 @@ async function submit(kind: 'collect' | 'save') {
           <Input
             v-model:value="plan.time"
             type="time"
-            :disabled="!admin || busy"
+            :disabled="!canEditPlan"
           />
         </Form.Item>
       </div>
@@ -324,7 +367,7 @@ async function submit(kind: 'collect' | 'save') {
         <Select
           v-model:value="plan.markets"
           mode="multiple"
-          :disabled="!admin || busy"
+          :disabled="!canEditPlan"
           :options="[
             { label: '美国', value: 'US' },
             { label: '墨西哥', value: 'MX' },
@@ -335,7 +378,7 @@ async function submit(kind: 'collect' | 'save') {
       <Form.Item label="每日关联采集">
         <Checkbox.Group
           v-model:value="plan.relatedSources"
-          :disabled="!admin || busy"
+          :disabled="!canEditPlan"
           :options="[
             { label: '关联商品', value: 'products' },
             { label: '关联广告', value: 'ads' },
@@ -348,7 +391,7 @@ async function submit(kind: 'collect' | 'save') {
           <Select
             v-model:value="plan.productProviders"
             mode="multiple"
-            :disabled="!admin || busy"
+            :disabled="!canEditPlan"
             :options="[
               { label: 'Amazon · Sorftime（美国、墨西哥）', value: 'sorftime' },
               { label: 'Google Shopping · Semrush', value: 'semrush' },
@@ -357,25 +400,25 @@ async function submit(kind: 'collect' | 'save') {
           />
         </Form.Item>
         <Form.Item label="每词每来源商品上限">
-          <InputNumber v-model:value="plan.relatedProducts" :min="1" :max="100" :disabled="!admin || busy" />
+          <InputNumber v-model:value="plan.relatedProducts" :min="1" :max="100" :disabled="!canEditPlan" />
         </Form.Item>
       </template>
       <div v-if="plan.relatedSources.includes('ads')" class="trend-plan-grid">
         <Form.Item label="广告投放状态">
-          <Select v-model:value="plan.relatedAdStatus" :disabled="!admin || busy" :options="[
+          <Select v-model:value="plan.relatedAdStatus" :disabled="!canEditPlan" :options="[
             { label: '仅正在投放', value: 'ACTIVE' },
             { label: '全部状态（含历史广告）', value: 'ALL' },
           ]" aria-label="广告投放状态" />
         </Form.Item>
         <Form.Item label="每词广告查询页数">
-          <InputNumber v-model:value="plan.relatedAdPages" :min="1" :max="10" :disabled="!admin || busy" />
+          <InputNumber v-model:value="plan.relatedAdPages" :min="1" :max="10" :disabled="!canEditPlan" />
         </Form.Item>
         <Form.Item label="每词广告数量上限">
-          <InputNumber v-model:value="plan.relatedAds" :min="1" :max="100" :disabled="!admin || busy" />
+          <InputNumber v-model:value="plan.relatedAds" :min="1" :max="100" :disabled="!canEditPlan" />
         </Form.Item>
       </div>
       <Form.Item v-if="plan.relatedSources.includes('ads') || plan.relatedSources.includes('sites')" label="每词每路独立站上限">
-        <InputNumber v-model:value="plan.relatedSites" :min="1" :max="10" :disabled="!admin || busy" />
+        <InputNumber v-model:value="plan.relatedSites" :min="1" :max="10" :disabled="!canEditPlan" />
       </Form.Item>
       <p class="hci-subtle">
         每日按以上市场的全部已入选关键词执行，与表格勾选无关。广告按所选投放状态采集并关联落地站，独立站通过 Brave 搜索与官网核验；结果关联回原关键词。
@@ -386,8 +429,7 @@ async function submit(kind: 'collect' | 'save') {
       <Button
         :loading="busy"
         :disabled="
-          !admin ||
-          !loaded ||
+          !canEditPlan ||
           (plan.relatedSources.includes('products') && !plan.productProviders.length) ||
           (plan.enabled && !acknowledged) ||
           (!plan.sources.length && !plan.relatedSources.length) ||

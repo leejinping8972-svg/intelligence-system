@@ -53,6 +53,7 @@ export interface TrendPlan {
   relatedSites: number;
 }
 export interface TrendSnapshot {
+  planConfigured?: boolean;
   dailyConsolidation?: { effectiveDay: string };
   requiresPlanReview?: boolean;
   plan: TrendPlan;
