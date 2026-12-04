@@ -12,7 +12,7 @@ import { weekStart } from './weekly-summary-domain.mjs';
 import { statisticsRefreshSchedule } from './workspace-statistics.mjs';
 
 const KIND = 'concept-monitor';
-const VERSION = 6;
+const VERSION = 7;
 const CATCHUP_INTERVAL_MS = 5 * 60_000;
 const MARKER = 'read:concept-monitor-version';
 const snapshotKey = (market) => `read:statistics:${KIND}:${market}:all`;

@@ -40,6 +40,7 @@ function keywordDifficultySql(sql) {
 import { productChineseName } from './product-names.mjs';
 import { productAsin } from './product-asin.mjs';
 import { withProductKeywordLinks } from './product-keyword-links.mjs';
+import { withSiteKeywordLinks } from './site-keyword-links.mjs';
 import { productSellerDetails, productSellerId, productSellerName } from './product-seller.mjs';
 import { productListingDate, validateListingRange } from './product-listing.mjs';
 import { compareProductValues, productSortKeys, productSortValue } from './product-list-sort.mjs';
@@ -380,6 +381,7 @@ export function createWorkspaceReads({
     const values = records.map((record) => record.id);
     const slots = values.map((_, index) => `$${index + 1}`).join(',');
     if (collection === 'sites') {
+      records = await withSiteKeywordLinks(records, pool, sql);
       const field = (name, alias) => sql(`${alias}.payload->>'${name}'`, `JSON_UNQUOTE(JSON_EXTRACT(${alias}.payload,'$.${name}'))`);
       const metrics = (await pool.query(`SELECT s.id,
         (SELECT COUNT(*) FROM workspace_read_rows p WHERE p.collection='products' AND p.site_id=s.id AND p.market=s.market) AS products,

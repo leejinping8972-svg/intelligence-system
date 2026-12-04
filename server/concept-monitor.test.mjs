@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { conceptMemberKey } from './concept-members.mjs';
 import { conceptMonitorRows } from './concept-monitor-domain.mjs';
 import { createConceptMonitor } from './concept-monitor.mjs';
 
@@ -93,10 +94,10 @@ test('all traceable batches use saved links in both directions, deduplicate, and
     'standalone',
   ]);
   const a = rows.find((row) => row.batch === 'A');
-  assert.deepEqual([a.keywords, a.ads, a.sites, a.products], [3, 2, 1, 2]);
+  assert.deepEqual([a.keywords, a.ads, a.sites, a.products], [3, 1, 1, 1]);
   assert.deepEqual(
     [a.keywordsToday, a.adsToday, a.sitesToday, a.productsToday],
-    [2, 1, 0, 1],
+    [2, 0, 0, 0],
   );
   assert.deepEqual(a.markets, ['MX', 'US']);
   assert.equal(a.collectedAt, '2026-11-12T16:00:00.000Z');
@@ -137,6 +138,82 @@ test('unknown dates stay missing; Shanghai boundaries, future dates and empty ba
     Object.fromEntries(rows.map((row) => [row.batch, row.keywordsToday])),
     { future: 0, new: 1, old: 0, missing: 0 },
   );
+});
+
+test('version 6 snapshots replace expanded site members immediately and publish version 7 atomically', async () => {
+  const clock = mock.method(Date, 'now', () => now);
+  const db = new PGlite();
+  let failMarker = false;
+  const pool = {
+    async query(statement, params = []) {
+      if (failMarker && statement.includes('INSERT INTO workspace_documents') && params[0] === 'read:concept-monitor-version')
+        throw Error('synthetic upgrade publish failure');
+      return db.query(statement, params.map((value) => value && typeof value === 'object' ? JSON.stringify(value) : value));
+    },
+    async connect() {
+      return { query: (...args) => pool.query(...args), release() {} };
+    },
+  };
+  const putDocument = (_table, name, value, _only, connection) => connection.query(
+    'INSERT INTO workspace_documents(name,value) VALUES($1,$2) ON CONFLICT(name) DO UPDATE SET value=EXCLUDED.value',
+    [name, value],
+  );
+  const monitor = createConceptMonitor({ pool, sql: (pg) => pg, putDocument });
+  const publish = async () => {
+    await pool.query('BEGIN');
+    try {
+      await monitor.rebuild(pool, 'unchanged-revision', false);
+      await pool.query('COMMIT');
+    } catch (error) {
+      await pool.query('ROLLBACK');
+      throw error;
+    }
+  };
+  try {
+    await db.exec(`CREATE TABLE workspace_documents(name text PRIMARY KEY,value jsonb NOT NULL);
+      CREATE TABLE workspace_read_rows(collection text,id text,payload jsonb,PRIMARY KEY(collection,id));
+      CREATE TABLE workspace_statistic_rows(kind text,market text,variant text,position integer,subtype text,payload jsonb,PRIMARY KEY(kind,market,variant,position));`);
+    for (const [kind, record] of [
+      ['keywords', { id: 'k', batch: 'Task', market: 'US', siteIds: ['shared'] }],
+      ['sites', { id: 'shared', market: 'US', keywordIds: ['k'] }],
+      ['products', { id: 'direct', market: 'US', keywordIds: ['k'], siteId: 'shared' }],
+    ]) await pool.query('INSERT INTO workspace_read_rows VALUES($1,$2,$3)', [kind, record.id, record]);
+    await db.exec(`INSERT INTO workspace_read_rows SELECT 'products','sibling-'||n,
+      jsonb_build_object('id','sibling-'||n,'market','US','siteId','shared') FROM generate_series(0,154) n`);
+    const oldProducts = ['direct', ...Array.from({ length: 155 }, (_, index) => `sibling-${index}`)];
+    const oldMembers = { ids: oldProducts, todayIds: [], weekIds: [], day: '2026-11-13', weekStart: '2026-11-09' };
+    const metadata = { version: 6, at: now, weekStart: '2026-11-09', day: '2026-11-13', revision: 'unchanged-revision', indexing: false };
+    await putDocument('', 'read:concept-monitor-version', metadata, false, pool);
+    for (const market of ['ALL', 'US']) {
+      await putDocument('', `read:statistics:concept-monitor:${market}:all`, metadata, false, pool);
+      await putDocument('', conceptMemberKey(market, 'Task', 'products'), oldMembers, false, pool);
+      await pool.query('INSERT INTO workspace_statistic_rows VALUES($1,$2,$3,$4,$5,$6)', [
+        'concept-monitor', market, 'all', 0, '',
+        { id: 'Task', batch: 'Task', markets: ['US'], keywords: 1, products: 156, sites: 1, ads: 0 },
+      ]);
+    }
+    failMarker = true;
+    await assert.rejects(publish(), /synthetic upgrade publish failure/);
+    assert.equal((await monitor.read({})).rows[0].products, 156, 'failure retains the previous summary');
+    const savedMembers = async (market) => (await pool.query(
+      'SELECT value FROM workspace_documents WHERE name=$1', [conceptMemberKey(market, 'Task', 'products')],
+    )).rows[0].value;
+    assert.deepEqual((await savedMembers('ALL')).ids, oldProducts, 'failure retains the previous members');
+    failMarker = false;
+    await publish();
+    for (const market of ['ALL', 'US']) {
+      const saved = await monitor.read({ market });
+      assert.equal(saved.snapshot.version, 7);
+      assert.equal(saved.snapshot.revision, 'unchanged-revision');
+      assert.deepEqual([saved.rows[0].keywords, saved.rows[0].products, saved.rows[0].sites], [1, 1, 1]);
+      assert.deepEqual((await savedMembers(market)).ids, ['direct']);
+    }
+    assert.equal((await monitor.read({ market: 'VN' })).total, 0);
+    assert.equal((await pool.query('SELECT COUNT(*) AS total FROM workspace_read_rows')).rows[0].total, 158, 'source records remain intact');
+  } finally {
+    clock.mock.restore();
+    await db.close();
+  }
 });
 
 test('persisted batch snapshots are atomic, scheduled, sorted before pagination and read without source aggregation', async () => {

@@ -171,7 +171,7 @@ async function fixture(overrides = {}) {
     market: 'US',
     title: 'Old',
     siteId: 's',
-    keywordIds: [],
+    keywordIds: ['kA'],
     firstSeenAt: old,
     collectedAt: now,
   });
@@ -181,10 +181,21 @@ async function fixture(overrides = {}) {
       market: 'US',
       title: 'Product ' + i,
       siteId: 's',
-      keywordIds: [],
+      keywordIds: ['kA'],
       firstSeenAt: now,
       collectedAt: now,
     });
+  // Sharing the same site is not a task association. Keep this source record
+  // to check exclusion without reducing the 24 directly linked paging rows.
+  await add('products', {
+    id: 'same-site-unrelated',
+    market: 'US',
+    title: 'Unrelated site sibling',
+    siteId: 's',
+    keywordIds: [],
+    firstSeenAt: now,
+    collectedAt: now,
+  });
   await add('products', {
     id: 'foreign',
     market: 'VN',
@@ -220,6 +231,8 @@ test('stored batch members drive all eight list filters, exact batches, paging a
         pageSize: 100,
       });
       assert.equal(all.total, a[collection], collection);
+      if (collection === 'products')
+        assert.ok(all.rows.every((row) => row.id !== 'same-site-unrelated'));
       const recent = await f.reads.list({
         collection,
         market: 'ALL',
@@ -286,6 +299,11 @@ test('stored batch members drive all eight list filters, exact batches, paging a
       new Set([...page1.rows, ...page2.rows].map((row) => row.id)).size,
       20,
     );
+    const sameSite = await f.reads.list({
+      collection: 'products', siteId: 's', market: 'US', pageSize: 100,
+    });
+    assert.equal(sameSite.total, 25, 'the unrelated sibling remains in the source site listing');
+    assert.ok(sameSite.rows.some((row) => row.id === 'same-site-unrelated'));
   } finally {
     await f.db.close();
   }
@@ -346,6 +364,11 @@ test('merge updates real affiliations across markets, retains all evidence, dedu
     assert.equal(merged.products, 24);
     assert.equal(merged.ads, 1);
     assert.equal(merged.keywords, 3);
+    const mergedProducts = await f.reads.list({
+      collection: 'products', conceptBatch: '目标', pageSize: 100,
+    });
+    assert.equal(mergedProducts.total, 24);
+    assert.ok(mergedProducts.rows.every((row) => row.id !== 'same-site-unrelated'));
     assert.equal(
       (
         await f.reads.list({ collection: 'keywords', conceptBatch: '目标' })
@@ -421,6 +444,9 @@ test('merge into an existing unselected target keeps one deduplicated batch', as
     assert.equal(snapshot.rows[0].batch, 'C');
     assert.equal(snapshot.rows[0].ads, 1);
     assert.equal(snapshot.rows[0].products, 24);
+    assert.ok((await f.reads.list({
+      collection: 'products', conceptBatch: 'C', pageSize: 100,
+    })).rows.every((row) => row.id !== 'same-site-unrelated'));
   } finally {
     await f.db.close();
   }

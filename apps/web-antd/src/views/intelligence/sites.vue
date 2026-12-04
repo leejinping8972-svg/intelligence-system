@@ -4,6 +4,7 @@ import { matchesCollectionRange } from '../../../../../server/collection-time.mj
 import type { Site } from './data';
 import { siteKeywordProvenance, sourceSiteDomain } from '../../../../../server/site-keyword-provenance.mjs';
 import { useSiteKeywordFilter } from './site-keyword-filter';
+import { siteKeywordFilterLabel, siteKeywordLabels } from './site-keyword-labels';
 
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -147,15 +148,10 @@ const keywordOptions = computed(() => [
     }))),
 ]);
 function keywordLabel(id: string) {
-  const option = keywordOptions.value.find((item) => item.value === id);
-  return option?.label?.split(' · ')[0] || id;
+  return siteKeywordFilterLabel(id, remote.rows.value, keywordOptions.value);
 }
 function siteKeywords(site: Site) {
-  return (site.keywordIds || []).map((id) => {
-    const inherited = site.sourceKeywordLinks?.find((item) => item.keywordIds.includes(id));
-    const index = inherited?.keywordIds.indexOf(id) ?? -1;
-    return { id, label: inherited?.terms[index] || keywordLabel(id), source: inherited?.domain || '' };
-  });
+  return siteKeywordLabels(site, keywordOptions.value);
 }
 async function filterSourceSite(domain: string, site: Site) {
   state.market = site.market;

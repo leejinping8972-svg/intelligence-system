@@ -27,7 +27,7 @@ export const conceptFirstTime = (kind, row) =>
         resourceCollectionTime(kind, row);
 
 // Follow saved identities only. Do not infer links from similar terms/domains,
-// or propagate backwards through a shared site into unrelated keywords.
+// or propagate backwards through a shared site into unrelated resources.
 export function* conceptMonitorGroups(
   state,
   now = Date.now(),
@@ -45,19 +45,14 @@ export function* conceptMonitorGroups(
         records[kind].set(row.id, row);
   const batches = new Map();
   const byKeyword = new Map();
-  const bySite = new Map();
   function index(map, id, kind, row) {
     if (!id) return;
     if (!map.has(id)) map.set(id, []);
     map.get(id).push([kind, row]);
   }
   for (const kind of ['ads', 'sites', 'products'])
-    for (const row of records[kind].values()) {
+    for (const row of records[kind].values())
       for (const id of row.keywordIds || []) index(byKeyword, id, kind, row);
-      if (kind === 'products') index(bySite, row.siteId, kind, row);
-      if (kind === 'ads')
-        for (const id of row.siteIds || []) index(bySite, id, kind, row);
-    }
   function batch(value) {
     const name = batchName(value);
     if (!name) return;
@@ -111,20 +106,15 @@ export function* conceptMonitorGroups(
         for (const id of ids || [])
           add(group, kind, records[kind].get(id), row.market);
     }
-    function destinations() {
-      for (const row of group.members.ads.values()) {
-        add(group, 'products', records.products.get(row.productId), row.market);
-        for (const id of row.siteIds || [])
-          add(group, 'sites', records.sites.get(id), row.market);
-      }
-      for (const row of group.members.products.values())
-        add(group, 'sites', records.sites.get(row.siteId), row.market);
+    // Only follow destinations of already related ads/products. A related site
+    // is evidence for that site, not for every product or ad hosted there.
+    for (const row of group.members.ads.values()) {
+      add(group, 'products', records.products.get(row.productId), row.market);
+      for (const id of row.siteIds || [])
+        add(group, 'sites', records.sites.get(id), row.market);
     }
-    destinations();
-    for (const row of group.members.sites.values())
-      for (const [kind, related] of bySite.get(row.id) || [])
-        add(group, kind, related, row.market);
-    destinations();
+    for (const row of group.members.products.values())
+      add(group, 'sites', records.sites.get(row.siteId), row.market);
     const counts = {};
     const members = {};
     let latest = '';
