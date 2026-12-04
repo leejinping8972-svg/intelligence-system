@@ -1,46 +1,147 @@
 {
-  "title": "概念任务删除不再被后台索引阻塞",
-  "sourceSha": "ef534662a0df801c10df36c21345ae96924978cb",
+  "title": "修复概念任务关联统计并支持已入选关键词批量移出",
+  "sourceSha": "70dbc17356971e2c7be1f27bf20942d510205cec",
   "featureShas": [
-    "ef534662a0df801c10df36c21345ae96924978cb"
+    "70dbc17356971e2c7be1f27bf20942d510205cec",
+    "e04c6e06b074980115e5f6073f7de3512d824d18"
   ],
   "files": [
-    "server/CONCEPT-MONITOR-TASKS.md",
-    "server/concept-monitor-tasks.mjs",
-    "server/concept-monitor-tasks.test.mjs"
+    "apps/web-antd/src/views/intelligence/data.ts",
+    "apps/web-antd/src/views/intelligence/selected-keywords.vue",
+    "apps/web-antd/src/views/intelligence/site-keyword-labels.ts",
+    "apps/web-antd/src/views/intelligence/sites.vue",
+    "server/CONCEPT-MONITOR.md",
+    "server/SITE-KEYWORD-LINKS.md",
+    "server/collection-batches.test.mjs",
+    "server/concept-monitor-domain.mjs",
+    "server/concept-monitor-domain.test.mjs",
+    "server/concept-monitor-memory.test.mjs",
+    "server/concept-monitor.mjs",
+    "server/concept-monitor.test.mjs",
+    "server/site-keyword-links.mjs",
+    "server/site-keyword-links.test.mjs",
+    "server/workspace-reads.mjs",
+    "tests/cloud-workspace.test.ts",
+    "tests/site-keyword-labels.test.ts"
   ],
+  "sourceOnlyFiles": [
+    ".github/workflows/testing.yml"
+  ],
+  "sourceDigestNote": "CI workflow and other non-runtime source files remain in the frozen Git candidate and full archive; they are outside create-release runtime sourceDigest prefixes.",
   "changes": [
-    "删除只更新持久隐藏登记、修订与历史，索引更新期间仍可操作且不触发重建",
-    "所有市场读取叠加隐藏状态，后续索引汇总及重启保持隐藏，保留关联资料和已接受的采集任务",
-    "设置及登记统一锁序、MySQL排他初始化与当前读，避免并发提交的旧快照覆盖已删除状态"
+    "概念任务按已保存的关键词双向直接关系及直接资源目的地统计，停止因共享独立站扩入全站其他商品和广告",
+    "站点列表补齐当前页已保存关键词的反向站点关联，按市场及有效ID显示一致的关联词，不改写原始业务关联",
+    "概念汇总版本升为v7，由原后台工作器自动更新旧成员快照；workspace v9不变，无全局索引重置或业务回填",
+    "已入选关键词支持跨页全选后批量移出，冻结确认数量；沿用现有100条保存批次并保留部分失败的完整重试目标",
+    "批量移出保留关键词和关联资料，沿用采集忙状态保护、市场及筛选隔离，完成保存后清选刷新"
   ],
   "verification": {
     "status": "skipped-by-user",
     "ci": "not-awaited",
     "note": "发布重复测试/类型/lint/回归/界面验收/验证构建和CI等待按用户策略跳过；正式前端/API镜像同候选各生成一次",
     "development": {
-      "relatedNodeTests": {
-        "passed": 37,
-        "failed": 0,
-        "log": ".artifacts/final-tests.log"
+      "conceptAssociationScope": {
+        "commit": "70dbc17356971e2c7be1f27bf20942d510205cec",
+        "conceptDomainMonitorMemory": {
+          "passed": 11,
+          "failed": 0,
+          "basis": "Agent executed final domain/monitor/memory tests, including 512MB pressure and v6 upgrade/rollback"
+        },
+        "relatedServer": {
+          "passed": 35,
+          "failed": 0,
+          "note": "Initial 35 tests: 20 non-collection tests passed. Three collection expectations relied on the removed site expansion; fixture now directly links all 24 pagination products and retains an unrelated sibling. Final collection suite 15/15 passed.",
+          "logs": [
+            ".artifacts/related-server-tests.log",
+            ".artifacts/collection-batches-scope-regression.log"
+          ]
+        },
+        "siteAndExistingReadModel": {
+          "passed": 11,
+          "failed": 0,
+          "basis": "4 site link tests plus 7 existing workspace/product-link tests executed by agent"
+        },
+        "frontendTests": {
+          "passed": 13,
+          "failed": 0,
+          "log": ".artifacts/frontend-tests.log"
+        },
+        "webTypecheck": {
+          "passed": true,
+          "log": ".artifacts/typecheck.log"
+        },
+        "frontendBuild": {
+          "passed": true,
+          "mode": "uiqa",
+          "modules": 8499,
+          "output": "D:/Project_Code/Intelligence_System/_builds/concept-association-scope-20261204-dev",
+          "log": ".artifacts/build.log"
+        },
+        "apiBundle": {
+          "passed": true,
+          "output": "D:/Project_Code/Intelligence_System/_builds/concept-association-scope-20261204-api/index.js",
+          "log": ".artifacts/api.log"
+        },
+        "browser": {
+          "passed": 3,
+          "errors": 0,
+          "unexpectedExternalRequests": 0,
+          "fixtureOnly": true,
+          "report": ".artifacts/site-association-browser-check.json"
+        },
+        "coreLint": {
+          "passed": true,
+          "files": 13,
+          "rules": 100,
+          "evidence": [
+            ".artifacts/core-lint-result.json",
+            ".artifacts/collection-lint-result.json"
+          ]
+        },
+        "syntax": true,
+        "diffCheck": true
       },
-      "baselineRegression": {
-        "failedAsExpected": true,
-        "error": "后台索引正在更新，请稍后重试",
-        "log": ".artifacts/baseline-regression.log"
-      },
-      "apiBundle": {
-        "passed": true,
-        "output": "D:/Project_Code/Intelligence_System/_builds/concept-task-delete-20261204-api/index.js",
-        "log": ".artifacts/api.log"
-      },
-      "syntax": true,
-      "diffCheck": true,
-      "coreLint": {
-        "passed": true,
-        "files": 2,
-        "rules": 57,
-        "log": ".artifacts/core-lint-result.json"
+      "selectedKeywordBulkRemoval": {
+        "commit": "e04c6e06b074980115e5f6073f7de3512d824d18",
+        "frontendTests": {
+          "passed": 31,
+          "failed": 0,
+          "log": ".artifacts/frontend-tests.log"
+        },
+        "webTypecheck": {
+          "passed": true,
+          "log": ".artifacts/typecheck.log"
+        },
+        "frontendBuild": {
+          "passed": true,
+          "mode": "uiqa",
+          "output": "D:/Project_Code/Intelligence_System/_builds/selected-keywords-bulk-remove-20261204-dev",
+          "log": ".artifacts/build.log"
+        },
+        "browser": {
+          "passed": 7,
+          "checks": [
+            "32条跨页全选，确认数量冻结；取消不保存；确认全部移出后清选并刷新空页",
+            "已有单行移出后已勾选目标ID自动清除，计数不残留且仅保存该ID",
+            "205条第2批失败保留冻结数量/选择/重试，提示部分可能生效；重试最终覆盖全部ID且每批≤100",
+            "别页广告queued使整批移出禁用，不发patch",
+            "别页站点running使整批移出禁用，不发patch",
+            "确认期间筛选变化关闭旧弹窗并清选，重新全选仅包含新筛选1条，取消无写入",
+            "390px确认弹窗和操作按钮在视口内，取消可用；保存独立手机截图"
+          ],
+          "errors": 0,
+          "externalRequests": 0,
+          "unexpectedActions": 0,
+          "fixtureOnly": true,
+          "evidence": ".artifacts/bulk-remove-browser-check.json"
+        },
+        "coreLint": {
+          "passed": true,
+          "files": 2,
+          "rules": 57,
+          "evidence": ".artifacts/core-lint-result.json"
+        },
+        "diffCheck": true
       }
     }
   },
@@ -50,22 +151,30 @@
     "startupMigration": false,
     "backup": "skipped-by-user-policy-no-schema-change",
     "consistencyStatus": "skipped-by-user",
-    "derivedIndex": "workspace v9 / concept v6 unchanged; no reset, migration or business backfill"
+    "businessHashesUnchanged": null,
+    "derivedIndex": "workspace v9 unchanged; concept v6 to v7 by the existing background worker; no global reset, schema migration or business backfill"
   },
   "queue": {
     "oldJournalsPreserved": true,
     "unknownRequestsNeverReplayed": true,
     "historicalPartialRequests": 5,
-    "note": "Preserve exact historical unknown request identities, budgets and checkpoints; block new or changed unknown requests"
+    "note": "Preserve the exact reviewed historical unknown request identities, budgets and checkpoints; block new or changed unknown requests"
   },
   "limitations": [
-    "PGlite and simulated busy lock/stale snapshot; real MySQL concurrent sessions not exercised",
-    "No frontend source changes; no frontend build or browser regression required",
-    "Full repository tests, full project lint and CI not run"
+    "概念关联修复：Real MySQL concurrency was not exercised in development; SQL dialect and parameters were checked locally, with production entry health to be confirmed after deployment.",
+    "概念关联修复：Site keyword SQL reads are paged and narrow; final response memory grows with the effective association count.",
+    "概念关联修复：Existing saved direct associations remain authoritative; no semantic relevance inference or historical business relation cleanup is performed.",
+    "概念关联修复：Full repository tests, full project lint and CI were not run; the existing release policy skips repeated verification and CI waiting.",
+    "概念关联修复：Browser acceptance used localhost synthetic data, including desktop, reverse-only deep links and 390px layout; it is not a production browser regression.",
+    "已入选关键词批量移出：Busy collection protection follows existing front-end checks; the generic patch endpoint does not add a new server-side concurrency guarantee.",
+    "已入选关键词批量移出：Historical duplicate selected identities retain existing per-ID review semantics: another selected legacy variant can become visible after indexing. This predates the bulk button.",
+    "已入选关键词批量移出：Saving may partially commit within or across batches; the dialog retains frozen retry IDs and reports uncertainty.",
+    "已入选关键词批量移出：Full repository tests, full project lint, CI and production browser acceptance were not run; no backend code changed so no API build was required.",
+    "Concept v7 is confirmed through read-only snapshot metadata after the deployment guard releases workspace-reads; no business count reconciliation or manual rebuild is performed."
   ],
   "paidCallsManuallyTriggeredForRelease": 0,
   "operator": "Codex",
-  "id": "20261204074711-6c4167cd",
-  "builtAt": "2026-12-04T07:47:11.464Z",
-  "sourceDigest": "6c4167cd7e58d8ead14476eae006817d5729abe850e6e6ca211ebefc9acb82a6"
+  "id": "20261204092858-2a70ab36",
+  "builtAt": "2026-12-04T09:28:58.827Z",
+  "sourceDigest": "2a70ab369ff612504b2c63fa431aedae783320cb3723d9c518612be9c6d24763"
 }
