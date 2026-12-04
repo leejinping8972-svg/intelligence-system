@@ -741,4 +741,42 @@ describe('confirmed keyword review saves', () => {
       cloud.saveKeywordReviews(['missing'], 'selected'),
     ).rejects.toThrow('部分关键词');
   });
+  it('confirms every removal after a later batch fails without rolling back saved edits or touching collected evidence', async () => {
+    const cloud = await ready(205);
+    cloud.applyWorkspaceRecords('keywords', mock.state.keywords.map((record: any) => ({
+      ...record,
+      reviewStatus: 'selected',
+      productIds: [`product-${record.id}`],
+      siteIds: [`site-${record.id}`],
+      siteCollection: { status: 'completed', jobId: `job-${record.id}` },
+    })));
+    const ids = mock.state.keywords.map((record: any) => record.id);
+    const accepted = new Set<string>();
+    let failLaterBatch = true;
+    mock.request.mockImplementation(async (action, input) => {
+      if (action === 'server_patch_keywords') {
+        if (failLaterBatch && accepted.size >= 100)
+          throw new Error('second removal batch offline');
+        for (const update of input.updates) {
+          expect(update.patch.reviewStatus).toBe('pending');
+          accepted.add(update.id);
+        }
+        return { saved: true };
+      }
+      return { entries: [], revisions: { published: 'qa' }, active: 0, generatedAt: 'now', indexing: false };
+    });
+
+    await expect(cloud.saveKeywordReviews(ids, 'pending')).rejects.toThrow('second removal batch offline');
+    expect(accepted.size).toBe(100);
+    expect(mock.state.keywords.every((record: any) => record.reviewStatus === 'pending')).toBe(true);
+    failLaterBatch = false;
+    await cloud.saveKeywordReviews(ids, 'pending');
+    expect(accepted.size).toBe(205);
+    for (const record of mock.state.keywords) {
+      expect(record.productIds).toEqual([`product-${record.id}`]);
+      expect(record.siteIds).toEqual([`site-${record.id}`]);
+      expect(record.siteCollection).toEqual({ status: 'completed', jobId: `job-${record.id}` });
+    }
+    expect(mock.request.mock.calls.some(([action]) => action === 'server_cancel')).toBe(false);
+  });
 });
