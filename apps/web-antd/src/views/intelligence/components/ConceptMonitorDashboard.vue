@@ -76,6 +76,54 @@ const keywordError = ref('');
 const keywordConflict = ref(false);
 const originalKeywords = ref<Keyword[]>([]);
 const chosenKeywords = ref<Keyword[]>([]);
+const linkedKeywordSearch = ref('');
+const linkedKeywordPage = ref(1);
+const selectedLinkedKeywordIds = ref<string[]>([]);
+const keywordPickerOpen = ref(false);
+const keywordPickerTrigger = ref<{ $el: HTMLElement } | null>(null);
+const pickedKeywords = ref<Keyword[]>([]);
+const filteredLinkedKeywords = computed(() => {
+  const search = linkedKeywordSearch.value.trim().toLocaleLowerCase();
+  return chosenKeywords.value.filter(
+    (keyword) =>
+      !search ||
+      [keyword.term, keyword.termZh, keyword.market].some((value) =>
+        value?.toLocaleLowerCase().includes(search),
+      ),
+  );
+});
+const linkedKeywordSelection = computed(() => ({
+  selectedRowKeys: selectedLinkedKeywordIds.value,
+  preserveSelectedRowKeys: true,
+  onChange: (keys: (string | number)[]) => {
+    selectedLinkedKeywordIds.value = keys.map(String);
+  },
+  getCheckboxProps: () => ({ disabled: managing.value || !keywordReady.value }),
+}));
+const pickerKeywordSelection = computed(() => ({
+  selectedRowKeys: pickedKeywords.value.map((keyword) => keyword.id),
+  preserveSelectedRowKeys: true,
+  onChange: (keys: (string | number)[], rows: Keyword[]) => {
+    const selected = new Set(keys.map(String));
+    const records = new Map(
+      [...pickedKeywords.value, ...rows].map((keyword) => [
+        keyword.id,
+        keyword,
+      ]),
+    );
+    pickedKeywords.value = [...records.values()].filter(
+      (keyword) =>
+        selected.has(keyword.id) && !chosenKeywordIds.value.has(keyword.id),
+    );
+  },
+  getCheckboxProps: (keyword: Keyword) => ({
+    disabled:
+      managing.value ||
+      !keywordReady.value ||
+      keywordConflict.value ||
+      chosenKeywordIds.value.has(keyword.id),
+  }),
+}));
 let keywordRequest = 0;
 const addedKeywordIds = computed(() => {
   const original = new Set(originalKeywords.value.map((item) => item.id));
@@ -159,20 +207,42 @@ function searchManagementKeywords() {
   keywordPage.value = 1;
   void loadManagementKeywords(!keywordReady.value);
 }
-function addManagementKeyword(id: string) {
-  const keyword = keywordRows.value.find((item) => item.id === id);
-  if (
-    !keyword ||
-    managing.value ||
-    !keywordReady.value ||
-    chosenKeywordIds.value.has(keyword.id)
-  )
-    return;
-  chosenKeywords.value = [...chosenKeywords.value, keyword];
+function openKeywordPicker() {
+  if (managing.value || !keywordReady.value || keywordConflict.value) return;
+  pickedKeywords.value = [];
+  keywordSearch.value = '';
+  keywordPage.value = 1;
+  keywordPickerOpen.value = true;
+  void loadManagementKeywords();
+}
+function restoreKeywordPickerFocus() {
+  if (managementOpen.value) keywordPickerTrigger.value?.$el.focus();
+}
+function addPickedKeywords() {
+  if (managing.value || !keywordReady.value || keywordConflict.value) return;
+  chosenKeywords.value = [
+    ...chosenKeywords.value,
+    ...pickedKeywords.value.filter(
+      (keyword) => !chosenKeywordIds.value.has(keyword.id),
+    ),
+  ];
+  keywordPickerOpen.value = false;
+  pickedKeywords.value = [];
 }
 function removeManagementKeyword(id: string) {
   if (managing.value || !keywordReady.value) return;
   chosenKeywords.value = chosenKeywords.value.filter((item) => item.id !== id);
+  selectedLinkedKeywordIds.value = selectedLinkedKeywordIds.value.filter(
+    (key) => key !== id,
+  );
+}
+function removeSelectedKeywords() {
+  if (managing.value || !keywordReady.value) return;
+  const selected = new Set(selectedLinkedKeywordIds.value);
+  chosenKeywords.value = chosenKeywords.value.filter(
+    (item) => !selected.has(item.id),
+  );
+  selectedLinkedKeywordIds.value = [];
 }
 const selectedBatches = ref<string[]>([]);
 const mergeError = ref('');
@@ -203,6 +273,11 @@ function openManagement(batch: string, mode: 'edit' | 'delete') {
   keywordRows.value = [];
   originalKeywords.value = [];
   chosenKeywords.value = [];
+  linkedKeywordSearch.value = '';
+  linkedKeywordPage.value = 1;
+  selectedLinkedKeywordIds.value = [];
+  keywordPickerOpen.value = false;
+  pickedKeywords.value = [];
   keywordReady.value = false;
   keywordError.value = '';
   keywordConflict.value = false;
@@ -355,8 +430,22 @@ watch(managementOpen, (open) => {
   if (!open) {
     keywordRequest++;
     keywordLoading.value = false;
+    keywordPickerOpen.value = false;
+    pickedKeywords.value = [];
   }
 });
+watch(linkedKeywordSearch, () => {
+  linkedKeywordPage.value = 1;
+});
+watch(
+  () => filteredLinkedKeywords.value.length,
+  (length) => {
+    linkedKeywordPage.value = Math.min(
+      linkedKeywordPage.value,
+      Math.max(1, Math.ceil(length / 10)),
+    );
+  },
+);
 watch(
   () => cloudWorkspace.taskRevision,
   () => void remote.reload(true),
@@ -616,18 +705,50 @@ function change(
           <p class="hci-subtle">
             移除仅取消本概念的关联，关键词库中的记录保留；点击保存后生效。
           </p>
+          <div class="concept-keyword-toolbar">
+            <Input
+              v-model:value="linkedKeywordSearch"
+              aria-label="筛选已关联关键词"
+              placeholder="筛选关键词、中文名称或市场"
+              allow-clear
+              :disabled="managing || !keywordReady"
+            />
+            <Button
+              ref="keywordPickerTrigger"
+              :disabled="managing || !keywordReady || keywordConflict"
+              @click="openKeywordPicker"
+              >添加关键词</Button
+            >
+            <Button
+              danger
+              :disabled="
+                managing || !keywordReady || !selectedLinkedKeywordIds.length
+              "
+              @click="removeSelectedKeywords"
+              >批量移除（{{ selectedLinkedKeywordIds.length }}）</Button
+            >
+          </div>
+          <p class="hci-subtle" role="status">
+            筛选结果 {{ filteredLinkedKeywords.length }} 个 · 已选
+            {{ selectedLinkedKeywordIds.length }} 个（保留跨页及筛选前的选择）
+          </p>
           <Table
             row-key="id"
             size="small"
             :columns="keywordColumns"
-            :data-source="chosenKeywords"
+            :data-source="filteredLinkedKeywords"
+            :row-selection="linkedKeywordSelection"
             :loading="keywordLoading && !keywordReady"
             :pagination="{
-              pageSize: 5,
+              current: linkedKeywordPage,
+              pageSize: 10,
               showSizeChanger: false,
               hideOnSinglePage: true,
             }"
             :scroll="{ y: 200 }"
+            @change="
+              (pagination) => (linkedKeywordPage = pagination.current || 1)
+            "
           >
             <template #bodyCell="{ column, record }">
               <div v-if="column.key === 'term'" class="concept-keyword-name">
@@ -648,16 +769,6 @@ function change(
               >
             </template>
           </Table>
-          <h3>从关键词库添加</h3>
-          <Input.Search
-            v-model:value="keywordSearch"
-            aria-label="搜索关键词库"
-            placeholder="搜索关键词或中文名称"
-            allow-clear
-            :disabled="managing"
-            :loading="keywordLoading"
-            @search="searchManagementKeywords"
-          />
           <Alert
             v-if="keywordError"
             type="error"
@@ -674,50 +785,6 @@ function change(
               ></template
             >
           </Alert>
-          <Table
-            row-key="id"
-            size="small"
-            :columns="keywordColumns"
-            :data-source="keywordRows"
-            :loading="keywordLoading"
-            :pagination="{
-              current: keywordPage,
-              pageSize: 8,
-              total: keywordTotal,
-              showSizeChanger: false,
-              hideOnSinglePage: true,
-              showTotal: (total: number) => `共 ${total} 个关键词`,
-            }"
-            :scroll="{ y: 240 }"
-            @change="
-              (pagination) => {
-                keywordPage = pagination.current || 1;
-                loadManagementKeywords();
-              }
-            "
-          >
-            <template #bodyCell="{ column, record }">
-              <div v-if="column.key === 'term'" class="concept-keyword-name">
-                <span>{{ record.term }}</span
-                ><small v-if="record.termZh" class="hci-subtle">{{
-                  record.termZh
-                }}</small>
-              </div>
-              <Button
-                v-else-if="column.key === 'action'"
-                type="link"
-                size="small"
-                :disabled="
-                  managing || !keywordReady || chosenKeywordIds.has(record.id)
-                "
-                :aria-label="`添加关联关键词${record.term}`"
-                @click="addManagementKeyword(record.id)"
-                >{{
-                  chosenKeywordIds.has(record.id) ? '已关联' : '添加'
-                }}</Button
-              >
-            </template>
-          </Table>
         </section>
       </template>
       <template v-else>
@@ -737,6 +804,92 @@ function change(
         :message="managementError"
         style="margin-top: 12px"
       />
+    </Modal>
+    <Modal
+      v-model:open="keywordPickerOpen"
+      title="添加关键词"
+      :width="760"
+      :ok-text="`添加所选（${pickedKeywords.length}）`"
+      cancel-text="取消"
+      :ok-button-props="{
+        disabled:
+          !pickedKeywords.length ||
+          !keywordReady ||
+          keywordLoading ||
+          keywordConflict,
+      }"
+      :mask-closable="false"
+      :after-close="restoreKeywordPickerFocus"
+      @ok="addPickedKeywords"
+      @cancel="pickedKeywords = []"
+    >
+      <Input.Search
+        v-model:value="keywordSearch"
+        aria-label="搜索关键词库"
+        placeholder="搜索关键词或中文名称"
+        allow-clear
+        :loading="keywordLoading"
+        :disabled="keywordConflict"
+        @search="searchManagementKeywords"
+      />
+      <p class="hci-subtle" role="status" style="margin: 12px 0">
+        已选
+        {{ pickedKeywords.length }}
+        个，可跨页选择；添加后点击编辑任务的“保存”生效。
+      </p>
+      <Alert
+        v-if="keywordError"
+        type="error"
+        show-icon
+        :message="keywordError"
+        style="margin: 12px 0"
+      >
+        <template v-if="!keywordConflict" #action>
+          <Button
+            size="small"
+            :disabled="keywordLoading"
+            @click="loadManagementKeywords()"
+            >重试</Button
+          >
+        </template>
+      </Alert>
+      <Table
+        row-key="id"
+        size="small"
+        :columns="keywordColumns.slice(0, 2)"
+        :data-source="keywordRows"
+        :row-selection="pickerKeywordSelection"
+        :loading="keywordLoading"
+        :pagination="{
+          current: keywordPage,
+          pageSize: 8,
+          total: keywordTotal,
+          showSizeChanger: false,
+          hideOnSinglePage: true,
+          showTotal: (total: number) => `共 ${total} 个关键词`,
+        }"
+        :scroll="{ y: 320 }"
+        @change="
+          (pagination) => {
+            keywordPage = pagination.current || 1;
+            loadManagementKeywords();
+          }
+        "
+      >
+        <template #bodyCell="{ column, record }">
+          <div v-if="column.key === 'term'" class="concept-keyword-name">
+            <span
+              >{{ record.term
+              }}<small v-if="chosenKeywordIds.has(record.id)" class="hci-subtle"
+                >（已关联）</small
+              ></span
+            >
+            <small v-if="record.termZh" class="hci-subtle">{{
+              record.termZh
+            }}</small>
+          </div>
+        </template>
+      </Table>
     </Modal>
     <Modal
       v-model:open="mergeOpen"
@@ -881,6 +1034,17 @@ function change(
   display: flex;
   flex-direction: column;
   overflow-wrap: anywhere;
+}
+.concept-keyword-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.concept-keyword-toolbar > .ant-input-affix-wrapper {
+  flex: 1 1 240px;
+  min-width: 0;
 }
 @media (max-width: 640px) {
   .concept-monitor-head {
