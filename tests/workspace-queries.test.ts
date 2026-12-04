@@ -45,9 +45,10 @@ const settle = async () => {
 };
 function setup(
   market = ref('ALL'),
-  collection: 'advertisers' | 'products' = 'advertisers',
+  collection: 'advertisers' | 'keywords' | 'products' = 'advertisers',
 ) {
   const filter = ref('');
+  const status = ref('ALL');
   const page = ref(1);
   const pageSize = ref(20);
   let list!: ReturnType<typeof useWorkspaceList<{ id: string }>>;
@@ -56,7 +57,7 @@ function setup(
     setup() {
       list = useWorkspaceList(
         collection,
-        computed(() => ({ search: filter.value, market: market.value })),
+        computed(() => ({ search: filter.value, market: market.value, ...(collection === 'keywords' ? { review: 'selected', status: status.value } : {}) })),
         page,
         pageSize,
       );
@@ -65,13 +66,14 @@ function setup(
   });
   app.mount(host);
   dispose = () => app.unmount();
-  return { list, filter, page };
+  return { list, filter, page, pageSize, status };
 }
 beforeEach(() => {
   vi.useFakeTimers();
   mock.session.user.id = `qa-${++user}`;
   mock.request.mockReset();
   mock.state.products = [];
+  mock.state.keywords = [];
   mock.hydrate.mockReset();
   mock.hydrate.mockImplementation((collection, records) => {
     for (const record of records) {
@@ -169,6 +171,76 @@ describe('paged workspace queries', () => {
     market.value = 'US';
     await settle();
     expect(list.marketSummary.value).toBeUndefined();
+  });
+  it('keeps all three selected-market counts independent from search and collection-state totals', async () => {
+    const summary = { total: 841, priority: 34, pending: 700, selected: 32, completed: 12, active: 3 };
+    mock.request.mockImplementation(async (action, input) => action === 'server_workspace_facets'
+      ? { facets: {} }
+      : { ...result('visible', input.page), total: input.search || input.status !== 'ALL' ? 14 : 32, marketSummary: summary });
+    const { list, filter, status } = setup(ref('US'), 'keywords');
+    await settle();
+    expect(list.total.value).toBe(32);
+    expect(list.marketSummary.value).toEqual(summary);
+    filter.value = 'synthetic';
+    await settle();
+    expect(list.total.value).toBe(14);
+    expect(list.rows.value).toHaveLength(1);
+    expect(list.marketSummary.value).toEqual(summary);
+    filter.value = '';
+    status.value = 'completed';
+    await settle();
+    expect(list.total.value).toBe(14);
+    expect(list.marketSummary.value).toEqual(summary);
+  });
+  it('refreshes selected, completed and active together after removal and invalidates other cached keyword pages', async () => {
+    let summary = { total: 50, priority: 12, pending: 18, selected: 32, completed: 12, active: 3 };
+    mock.request.mockImplementation(async (action, input) => action === 'server_workspace_facets'
+      ? { facets: {} }
+      : { ...result(`visible-${input.page}`, input.page), pageSize: input.pageSize, total: summary.selected, marketSummary: { ...summary } });
+    const { list, page, pageSize } = setup(ref('US'), 'keywords');
+    pageSize.value = 10;
+    await settle();
+    page.value = 2;
+    await settle();
+    page.value = 1;
+    await settle();
+    expect(list.marketSummary.value?.selected).toBe(32);
+    summary = { ...summary, selected: 14, completed: 4, active: 1 };
+    await list.reload(true);
+    expect(list.total.value).toBe(14);
+    expect(list.marketSummary.value).toEqual(summary);
+    const requestedBefore = mock.request.mock.calls.filter(([action]) => action === 'server_workspace_list').length;
+    page.value = 2;
+    await settle();
+    expect(mock.request.mock.calls.filter(([action]) => action === 'server_workspace_list')).toHaveLength(requestedBefore + 1);
+    expect(list.total.value).toBe(14);
+    expect(list.marketSummary.value).toEqual(summary);
+  });
+  it('clears market summary immediately for another market or account and leaves missing counts unknown', async () => {
+    const summary = { total: 50, priority: 12, pending: 18, selected: 32, completed: 12, active: 3 };
+    mock.request.mockImplementation(async (action, input) => action === 'server_workspace_facets'
+      ? { facets: {} }
+      : { ...result('visible', input.page), marketSummary: summary });
+    const market = ref('US');
+    const { list, filter } = setup(market, 'keywords');
+    await settle();
+    expect(list.marketSummary.value?.selected).toBe(32);
+    filter.value = 'debounced';
+    market.value = 'MX';
+    await nextTick();
+    expect(list.marketSummary.value).toBeUndefined();
+    await settle();
+    mock.session.user.id = `different-account-${user}`;
+    await nextTick();
+    expect(list.marketSummary.value).toBeUndefined();
+    await settle();
+    mock.request.mockImplementation(async (action, input) => action === 'server_workspace_facets' ? { facets: {} } : result('no-summary', input.page));
+    await list.reload(true);
+    expect(list.marketSummary.value).toBeUndefined();
+    mock.request.mockImplementation(async (action, input) => action === 'server_workspace_facets' ? { facets: {} } : { ...result('partial-summary', input.page), marketSummary: { total: 20, priority: 2, pending: 10, selected: 14 } });
+    await list.reload(true);
+    expect(list.marketSummary.value?.completed).toBeUndefined();
+    expect(list.marketSummary.value?.active).toBeUndefined();
   });
   it('downloads only the visible page after indexing completes', async () => {
     mock.request.mockImplementation(async (action, input) =>

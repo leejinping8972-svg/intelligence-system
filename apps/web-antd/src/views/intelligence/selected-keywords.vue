@@ -67,7 +67,7 @@ import { audit, exportCsv, filteredKeywords, marketName, state } from './data';
 import { assessKeyword } from './keyword-scoring';
 import { platformProductSelection } from './platform-product-selection';
 import { serverMode } from './session';
-import { useOverviewSnapshot, useWorkspaceList } from './workspace-queries';
+import { useWorkspaceList } from './workspace-queries';
 import WorkspaceReadStatus from './components/WorkspaceReadStatus.vue';
 import CollectionTime from './components/CollectionTime.vue';
 import { collectionTimeOrder } from './resource-metadata';
@@ -88,7 +88,6 @@ const remote = useWorkspaceList<Keyword>('keywords', computed(() => ({ market: s
 remote.sort.value = 'score';
 listMemory.bind('sort', remote.sort);
 listMemory.bind('order', remote.order);
-const overview = useOverviewSnapshot();
 const labels: Record<string, string> = {
   pending: '尚未采集',
   queued: '等待采集',
@@ -202,10 +201,19 @@ const collectionBusy = computed(() =>
 const platformSelection = computed(() =>
   platformProductSelection(selected.value, ids.value, cloudWorkspace.ready),
 );
-const completed = computed(
-  () =>
-    selected.value.filter((k) => k.siteCollection?.status === 'completed')
-      .length,
+const selectedSummary = computed(() => {
+  if (serverMode) return remote.marketSummary.value;
+  const records = dedupeKeywords(selected.value);
+  return {
+    selected: records.length,
+    completed: records.filter((record) => record.siteCollection?.status === 'completed').length,
+    active: records.filter(active).length,
+  };
+});
+const selectionFiltered = computed(() => !!search.value.trim() || status.value !== 'ALL');
+const filteredTotal = computed(() => serverMode
+  ? remote.loading.value || remote.error.value ? undefined : remote.total.value
+  : rows.value.length,
 );
 onMounted(() => void loadReports());
 onActivated(() => {
@@ -400,8 +408,9 @@ async function exportSelectedKeywords() {
     />
     <section class="hci-panel">
       <div class="selected-summary">
-        <b>当前市场入选 {{ serverMode ? overview.snapshot.value?.keywords.selected ?? '—' : selected.length }} 个词</b><span>已完成 {{ serverMode ? overview.snapshot.value?.keywords.completed ?? '—' : completed }} 个 · 等待或采集中
-          {{ serverMode ? overview.snapshot.value?.keywords.active ?? '—' : selected.filter(active).length }} 个</span>
+        <b>当前市场入选 {{ selectedSummary?.selected ?? '—' }} 个词</b>
+        <span v-if="selectionFiltered">当前筛选 {{ filteredTotal ?? '—' }} 个词</span>
+        <span>已完成 {{ selectedSummary?.completed ?? '—' }} 个 · 等待或采集中 {{ selectedSummary?.active ?? '—' }} 个</span>
       </div>
       <Alert v-if="reportError" type="error" :message="reportError" show-icon />
       <div class="selected-toolbar hci-toolbar hci-filter-toolbar">

@@ -30,6 +30,8 @@ export interface PageResult<T> {
     priority: number;
     pending: number;
     selected: number;
+    completed?: number;
+    active?: number;
   };
   rows: T[];
   total: number;
@@ -85,7 +87,7 @@ export function useWorkspaceList<T extends { id: string }>(
   const total = ref(0);
   const facets = ref<Record<string, any[]>>({});
   const marketSummary = shallowRef<PageResult<T>['marketSummary']>();
-  let summaryMarket: unknown;
+  let summaryScope = '';
   const order = ref('descend');
   const sort = ref('');
   let active = true;
@@ -119,13 +121,25 @@ export function useWorkspaceList<T extends { id: string }>(
     total.value = result.total;
     marketSummary.value = result.marketSummary;
   }
+  function resetSummaryScope() {
+    const scope = keyOf({ collection, market: query.value.market });
+    if (summaryScope === scope) return;
+    marketSummary.value = undefined;
+    summaryScope = scope;
+  }
   async function reload(force = false) {
     if (!serverMode || !active || query.value.enabled === false) return;
     const ticket = ++sequence;
     const requested = input.value;
-    if (summaryMarket !== query.value.market) {
-      marketSummary.value = undefined;
-      summaryMarket = query.value.market;
+    resetSummaryScope();
+    if (force && collection === 'keywords') {
+      // Review edits update the keyword source before the global projection is
+      // republished. Other cached pages must not restore the old review counts.
+      for (const key of cache.keys()) {
+        const [userId, cachedInput] = JSON.parse(key);
+        if (userId === session.user?.id && cachedInput.collection === 'keywords')
+          cache.delete(key);
+      }
     }
     const requestedKey = keyOf(requested);
     const cached = cache.get(requestedKey);
@@ -183,6 +197,7 @@ export function useWorkspaceList<T extends { id: string }>(
     if (timer) clearTimeout(timer);
     // Invalidate before the debounce so a late response cannot replace new filters.
     sequence += 1;
+    resetSummaryScope();
     if (serverMode && active && query.value.enabled !== false) {
       const requestedKey = keyOf(input.value);
       loading.value = !cache.has(requestedKey) && loadedKey !== requestedKey;

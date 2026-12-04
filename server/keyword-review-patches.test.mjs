@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { createKeywordReviewPatches } from './keyword-review-patches.mjs';
+import { createKeywordReviewPatches, reconcileKeywordReviews } from './keyword-review-patches.mjs';
 import { migrateWorkspaceReads } from './workspace-read-schema.mjs';
 import { createWorkspaceReads, projectRecord } from './workspace-reads.mjs';
 
 const pgSql = (postgres) => postgres;
-async function fixture({ onLock } = {}) {
+async function fixture() {
   const db = new PGlite();
   const calls = [];
   const query = (statement, values = []) => db.query(statement, values.map(
@@ -44,20 +44,12 @@ async function fixture({ onLock } = {}) {
   };
   const patch = createKeywordReviewPatches({
     pool, sql: pgSql,
-    async lock(_connection, name, options) {
-      assert.equal(name, 'workspace-reads');
-      assert.equal(options.waitMs, 5000);
-      calls.push('lock');
-      return onLock ? onLock() : true;
-    },
-    async unlock(_connection, name) {
-      assert.equal(name, 'workspace-reads');
-      calls.push('unlock');
-    },
+    async lock() { assert.fail('saving must not acquire the global index lock'); },
+    async unlock() { assert.fail('saving must not release the global index lock'); },
   });
   const reads = createWorkspaceReads({ pool, sql: pgSql });
   return {
-    db, pool, query, calls, patch, add, reads,
+    db, pool, connection, query, calls, patch, add, reads,
     failProjection() { failProjection = true; },
     async raw(id) { return (await query('SELECT data FROM research_keywords WHERE natural_key=$1', [id])).rows[0]?.data; },
   };
@@ -68,17 +60,19 @@ test('remove clears every selected spelling in its market and the immediate page
   try {
     const original = new Map();
     for (const value of [
-      { id: 'visible', term: 'Copper Peptide' },
-      { id: 'hidden', term: 'copper-peptides' },
+      { id: 'visible', term: 'Copper Peptide', siteCollection: { status: 'completed' } },
+      { id: 'hidden', term: 'copper-peptides', siteCollection: { status: 'completed' } },
       { id: 'unindexed', term: ' COPPER--PEPTIDES ', indexed: false },
       { id: 'pending', term: 'copper peptides', reviewStatus: 'pending' },
       { id: 'excluded', term: 'copper peptide', reviewStatus: 'excluded' },
       { id: 'foreign', term: 'copper peptides', market: 'MX' },
-      { id: 'distinct', term: 'copper tripeptide 1' },
+      { id: 'distinct', term: 'copper tripeptide 1', siteCollection: { status: 'queued' } },
     ]) original.set(value.id, await h.add(value, value.indexed !== false));
     const input = { collection: 'keywords', market: 'US', review: 'selected' };
     const before = await h.reads.list(input);
     assert.equal(before.total, 2);
+    assert.equal(before.marketSummary.completed, 1);
+    assert.equal(before.marketSummary.active, 1);
     const queue = (await h.query('SELECT * FROM workspace_read_dirty ORDER BY kind,source_key')).rows;
     const result = await h.patch([{ id: 'visible', patch: {
       reviewStatus: 'pending', reviewNote: 'updated only on target', favorite: false,
@@ -98,7 +92,10 @@ test('remove clears every selected spelling in its market and the immediate page
     assert.equal(after.total, 1);
     assert.deepEqual(after.rows.map((row) => row.id), ['distinct']);
     assert.equal(after.marketSummary.selected, 1);
-    assert.notEqual(after.revisions.published, before.revisions.published);
+    assert.equal(after.marketSummary.completed, 0);
+    assert.equal(after.marketSummary.active, 1);
+    assert.equal(after.revisions.published, before.revisions.published);
+    assert.notEqual(after.revisions.keywords, before.revisions.keywords);
     assert.equal(after.indexing, true);
     assert.equal((await h.reads.list({ ...input, market: 'MX' })).total, 1);
     assert.equal((await h.query("SELECT payload->>'reviewStatus' AS status FROM workspace_read_rows WHERE id='visible'")).rows[0].status, 'pending');
@@ -109,10 +106,12 @@ test('remove clears every selected spelling in its market and the immediate page
       const next = afterQueue.find((row) => row.kind === item.kind && row.source_key === item.source_key);
       assert.equal(next.revision, item.revision + (['visible', 'hidden', 'unindexed'].includes(item.source_key) ? 1 : 0));
     }
-    assert.equal(h.calls[0], 'lock');
+    assert.match(h.calls[0], /SELECT natural_key,data FROM research_keywords r/);
     assert.equal(h.calls[1], 'BEGIN');
     assert.ok(h.calls.findIndex((call) => call.includes('workspace_documents WHERE name=$1 FOR UPDATE')) < h.calls.findIndex((call) => call.includes('research_keywords WHERE natural_key IN')));
-    assert.deepEqual(h.calls.slice(-3), ['COMMIT', 'unlock', 'release']);
+    assert.deepEqual(h.calls.slice(-2), ['COMMIT', 'release']);
+    assert.equal(h.calls.filter((call) => call.includes('research_keywords WHERE natural_key IN') && call.endsWith('FOR UPDATE')).length, 1);
+    assert.equal(h.calls.some((call) => call.includes("='selected' AND") && call.includes('FOR UPDATE')), false);
   } finally { await h.db.close(); }
 });
 
@@ -155,61 +154,58 @@ test('missing requested IDs reject the entire batch and projection failures roll
     assert.deepEqual(await h.raw('b'), b);
     assert.deepEqual((await h.query('SELECT * FROM workspace_read_versions ORDER BY collection')).rows, before);
     assert.deepEqual((await h.query('SELECT * FROM workspace_read_dirty ORDER BY kind,source_key')).rows, dirty);
-    assert.deepEqual(h.calls.slice(-3), ['ROLLBACK', 'unlock', 'release']);
+    assert.deepEqual(h.calls.slice(-2), ['ROLLBACK', 'release']);
     assert.equal((await h.reads.list({ collection: 'keywords', market: 'US', review: 'selected' })).total, 1);
   } finally { await h.db.close(); }
 });
 
-test('an in-flight index batch completes before the successful targeted update', async () => {
-  let entered;
-  const waiting = new Promise((resolve) => { entered = resolve; });
-  let finishIndex;
-  const indexFinished = new Promise((resolve) => { finishIndex = resolve; });
-  const h = await fixture({ onLock: async () => { entered(); await indexFinished; return true; } });
+test('an index batch computed from an old source snapshot retains a later saved review state', async () => {
+  const h = await fixture();
   try {
     await h.add({ id: 'a', term: 'copper peptide' });
     // The indexer already read the old selected source before the save began.
     const old = await h.raw('a');
-    const saving = h.patch([{ id: 'a', patch: { reviewStatus: 'pending' } }]);
-    await waiting;
-    assert.deepEqual(h.calls, ['lock']);
-    // Its stale projection write must finish before the patch gets the lock.
-    await h.query("UPDATE workspace_read_rows SET review_status=$1::text,payload=jsonb_set(payload,'{reviewStatus}',to_jsonb($1::text)) WHERE id='a'", [old.reviewStatus]);
-    finishIndex();
-    await saving;
+    const stale = { collection: 'keywords', sourceKey: 'a', projection: projectRecord('keywords', old) };
+    await h.patch([{ id: 'a', patch: { reviewStatus: 'pending' } }]);
+    assert.equal(stale.projection.data.reviewStatus, 'selected');
+    await h.connection.query('BEGIN');
+    const reviewed = await reconcileKeywordReviews(h.connection, [stale]);
+    assert.equal(reviewed[0].projection.data.reviewStatus, 'pending');
+    assert.equal(reviewed[0].projection.columns[5], 'pending');
+    await h.connection.query("UPDATE workspace_read_rows SET review_status=$1::text,payload=$2 WHERE id='a'", [reviewed[0].projection.columns[5], reviewed[0].projection.data]);
+    await h.connection.query('COMMIT');
     assert.equal((await h.raw('a')).reviewStatus, 'pending');
     assert.equal((await h.reads.list({ collection: 'keywords', market: 'US', review: 'selected' })).total, 0);
     assert.equal((await h.query("SELECT payload->>'reviewStatus' AS status FROM workspace_read_rows WHERE id='a'")).rows[0].status, 'pending');
   } finally { await h.db.close(); }
 });
 
-test('index lock timeout never acknowledges a save or touches transaction rows', async () => {
+test('reconciliation locks one ordered PK batch, discards deleted sources and never queries unrelated business rows', async () => {
   const calls = [];
-  let releaseIndex;
-  const indexing = new Promise((resolve) => { releaseIndex = resolve; });
   const connection = {
-    async query(statement) { calls.push(statement); return { rows: [] }; },
-    release() { calls.push('release'); },
+    async query(statement, values) {
+      calls.push({ statement, values });
+      return { rows: [{ natural_key: 'a', data: { id: 'a', reviewStatus: 'excluded' } }] };
+    },
   };
-  let entered;
-  const waiting = new Promise((resolve) => { entered = resolve; });
-  const patch = createKeywordReviewPatches({
-    pool: { async connect() { return connection; } }, sql: pgSql,
-    async lock() { entered(); await indexing; return false; },
-    async unlock() { calls.push('unexpected unlock'); },
-  });
-  const result = patch([{ id: 'a', patch: { reviewStatus: 'pending' } }]);
-  await waiting;
-  assert.deepEqual(calls, []);
-  releaseIndex();
-  await assert.rejects(result, /列表正在更新/);
-  assert.deepEqual(calls, ['release']);
-  await assert.rejects(patch(Array.from({ length: 101 }, () => ({ id: 'a', patch: {} }))), /100/);
-  await assert.rejects(patch([{ patch: {} }]), /关键词编号无效/);
+  const entries = [
+    { collection: 'keywords', sourceKey: 'z', projection: { data: { id: 'deleted' }, columns: [] } },
+    { collection: 'products', sourceKey: 'business:products:p', projection: {} },
+    { collection: 'keywords', sourceKey: 'a', projection: { data: { id: 'a', reviewStatus: 'selected' }, columns: [] } },
+  ];
+  const result = await reconcileKeywordReviews(connection, entries);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].statement, /WHERE natural_key IN \(\$1,\$2\) ORDER BY natural_key FOR UPDATE$/);
+  assert.deepEqual(calls[0].values, ['a', 'z']);
+  assert.deepEqual(result.map((entry) => entry.sourceKey), ['business:products:p', 'a']);
+  assert.equal(result[1].projection.data.reviewStatus, 'excluded');
+  await reconcileKeywordReviews(connection, [entries[1]]);
+  assert.equal(calls.length, 1);
 });
 
-test('MySQL patch statements preserve JSON fields and repeat adapter placeholders safely', async () => {
+test('MySQL save succeeds while the global index lock is unavailable and keeps JSON bindings safe', async () => {
   const statements = [];
+  let globalLockAttempts = 0;
   const row = { natural_key: 'US|copper peptide', data: { id: 'a', market: 'US', term: 'copper peptide', reviewStatus: 'selected' } };
   const connection = {
     async query(statement, values = []) {
@@ -221,9 +217,10 @@ test('MySQL patch statements preserve JSON fields and repeat adapter placeholder
   const patch = createKeywordReviewPatches({
     pool: { async connect() { return connection; } },
     sql: (_postgres, mysql) => mysql,
-    lock: async () => true, unlock: async () => {},
+    lock: async () => { globalLockAttempts += 1; return false; }, unlock: async () => assert.fail('global unlock'),
   });
   await patch([{ id: 'a', patch: { reviewStatus: 'pending' } }]);
+  assert.equal(globalLockAttempts, 0, 'an unavailable index lock cannot block or reject the save');
   const source = statements.find(({ statement }) => statement.startsWith('UPDATE research_keywords'));
   assert.match(source.statement, /JSON_MERGE_PATCH/);
   const projection = statements.find(({ statement }) => statement.startsWith('UPDATE workspace_read_rows'));
@@ -236,4 +233,9 @@ test('MySQL patch statements preserve JSON fields and repeat adapter placeholder
   assert.deepEqual(bound, ['pending', 'pending', 'a']);
   assert.doesNotMatch(adapted, /::|->>|jsonb/);
   assert.match(statements.find(({ statement }) => statement.includes("='selected' AND")).statement, /JSON_UNQUOTE\(JSON_EXTRACT\(r.data,'\$\.market'\)\)=\$1/);
+  assert.equal(statements.findIndex(({ statement }) => statement === 'BEGIN'), 1, 'initial ID read runs before the transaction');
+  assert.equal(statements.filter(({ statement }) => statement.includes('FOR UPDATE') && statement.includes('research_keywords')).length, 1);
+  assert.equal(statements.some(({ statement }) => statement.includes("='selected' AND") && statement.includes('FOR UPDATE')), false);
+  assert.equal(statements.some(({ statement }) => statement.includes("collection='published'")), false);
+  assert.match(statements.find(({ statement }) => statement.startsWith('INSERT INTO workspace_documents')).statement, /ON DUPLICATE KEY UPDATE name=name/);
 });

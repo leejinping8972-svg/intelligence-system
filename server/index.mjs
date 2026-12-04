@@ -126,7 +126,7 @@ const workspaceReads = createWorkspaceReads({
   isWorkspaceSyncKey,
 });
 const keywordViewsAction = createKeywordViewsAction({ pool });
-const patchKeywordReviews = createKeywordReviewPatches({ pool, sql, lock, unlock });
+const patchKeywordReviews = createKeywordReviewPatches({ pool, sql });
 const conceptTaskManagement = createConceptTaskManagement({ pool, sql, putDocument, lock, unlock, requireAdmin });
 const conceptKeywordManagement = createConceptKeywordManagement({ pool, sql });
 let readTimer;
