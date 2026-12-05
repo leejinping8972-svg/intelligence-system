@@ -17,6 +17,7 @@ const workspaceReads = createWorkspaceReadClient();
 
 export const cloudWorkspace = reactive({
   publishedRevision: '',
+  keywordReviewRevision: 0,
   indexing: false,
   ready: false,
   syncing: false,
@@ -308,7 +309,14 @@ export async function cloudRequest<T>(
     if (action === 'server_workspace_delta') timeout = 90_000;
     else if (action === 'server_product_resource_categories') timeout = 120_000;
     if (workspaceReadActions.has(action)) {
-      const key = JSON.stringify([session.user?.id, action, input]);
+      const key = JSON.stringify([
+        session.user?.id,
+        action,
+        input,
+        action === 'server_workspace_list' && input.collection === 'keywords'
+          ? cloudWorkspace.keywordReviewRevision
+          : undefined,
+      ]);
       try {
         return await workspaceReads.run(
           key,
@@ -419,7 +427,14 @@ interface KeywordPatchResult {
     reviewStatus: 'excluded' | 'pending' | 'selected';
   }>;
 }
-function applyConfirmedKeywordReviews(result: KeywordPatchResult) {
+function applyConfirmedKeywordReviews(
+  result: KeywordPatchResult,
+  updates: Array<{ patch: Record<string, unknown> }>,
+) {
+  // A review save updates the live projection without publishing the global
+  // index. Invalidate list reads only after the server accepts this batch.
+  if (updates.some(({ patch }) => patch.reviewStatus))
+    cloudWorkspace.keywordReviewRevision += 1;
   if (!result.reviewUpdates?.length) return;
   keywordChanges.capture(result.reviewUpdates.map((update) => update.id));
   const records = new Map(state.keywords.map((record) => [record.id, record]));
@@ -513,7 +528,7 @@ async function runCloudSync() {
         if (JSON.stringify(pending.get(id)) === JSON.stringify(patch))
           pending.delete(id);
       }
-      applyConfirmedKeywordReviews(result);
+      applyConfirmedKeywordReviews(result, updates);
     }
     if (businessPending.size > 0) {
       const entries = [...businessPending]
@@ -685,7 +700,7 @@ async function runPagedSync() {
           pending.delete(id);
         known.set(id, stringify(patch));
       }
-      applyConfirmedKeywordReviews(result);
+      applyConfirmedKeywordReviews(result, updates);
     }
     if (businessPending.size > 0) {
       const entries = [...businessPending]

@@ -27,6 +27,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.resetModules();
+  localStorage.clear();
   vi.spyOn(window, 'addEventListener').mockImplementation(() => {});
 });
 
@@ -36,6 +37,45 @@ afterEach(() => {
 });
 
 describe('session startup requests', () => {
+  it('remembers the account after login and restores it without storing a password', async () => {
+    const fetch = vi.fn().mockResolvedValue(response({ user }));
+    vi.stubGlobal('fetch', fetch);
+    const { login, rememberedUsername } = await import('../apps/web-antd/src/views/intelligence/session');
+    expect(rememberedUsername()).toBe('');
+    await login({ username: 'ADMIN', password: 'synthetic-secret-never-persisted' });
+    expect(rememberedUsername()).toBe('admin');
+    expect(localStorage.getItem('hci-login-username-v1')).toBe('admin');
+    expect(Object.values(localStorage).join(' ')).not.toContain('synthetic-secret');
+    vi.resetModules();
+    const restored = await import('../apps/web-antd/src/views/intelligence/session');
+    expect(restored.rememberedUsername()).toBe('admin');
+    expect(restored.session.user).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the remembered account after rejected credentials and ignores malformed preferences', async () => {
+    localStorage.setItem('hci-login-username-v1', 'last-account');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ error: 'Invalid credentials' }, 400)));
+    const { login, rememberedUsername } = await import('../apps/web-antd/src/views/intelligence/session');
+    await expect(login({ username: 'wrong-account', password: 'invalid' })).rejects.toThrow('Invalid credentials');
+    expect(rememberedUsername()).toBe('last-account');
+    localStorage.setItem('hci-login-username-v1', 'not a valid account');
+    expect(rememberedUsername()).toBe('');
+  });
+
+  it('allows login and automatic cookie recovery when local storage is blocked', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('storage blocked'); });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('storage blocked'); });
+    const fetch = vi.fn().mockResolvedValue(response({ ...anonymous, user }));
+    vi.stubGlobal('fetch', fetch);
+    const { login, refreshSession, rememberedUsername, session } = await import('../apps/web-antd/src/views/intelligence/session');
+    expect(rememberedUsername()).toBe('');
+    await login({ username: 'admin', password: 'synthetic-secret' });
+    expect(session.user).toEqual(user);
+    await refreshSession();
+    expect(session.user).toEqual(user);
+  });
+
   it('cancels an abandoned read without changing the authenticated session', async () => {
     let signal!: AbortSignal;
     vi.stubGlobal('fetch', vi.fn((_url, options) => new Promise((_resolve, reject) => {

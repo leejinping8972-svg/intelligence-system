@@ -16,7 +16,7 @@ vi.mock('../apps/web-antd/src/views/intelligence/session', async () => {
 });
 vi.mock('../apps/web-antd/src/views/intelligence/cloud-workspace', async () => {
   const { reactive } = await import('vue');
-  mock.cloud = reactive({ publishedRevision: '1' });
+  mock.cloud = reactive({ publishedRevision: '1', keywordReviewRevision: 0 });
   return {
     cloudRequest: mock.request,
     cloudWorkspace: mock.cloud,
@@ -215,6 +215,65 @@ describe('paged workspace queries', () => {
     expect(mock.request.mock.calls.filter(([action]) => action === 'server_workspace_list')).toHaveLength(requestedBefore + 1);
     expect(list.total.value).toBe(14);
     expect(list.marketSummary.value).toEqual(summary);
+  });
+  it('refreshes 13 selected keywords to 23 after another page saves ten, without a global index publish', async () => {
+    let selected = 13;
+    mock.request.mockImplementation(async (action, input) => action === 'server_workspace_facets'
+      ? { facets: {} }
+      : { ...result(`selected-${selected}`, input.page), total: input.search ? 1 : selected,
+          marketSummary: { total: 80, priority: 5, pending: 75, selected, completed: 2, active: 0 } });
+    const { list, filter } = setup(ref('US'), 'keywords');
+    await settle();
+    expect(list.total.value).toBe(13);
+    const published = mock.cloud.publishedRevision;
+    selected = 23;
+    mock.cloud.keywordReviewRevision += 1;
+    await settle();
+    expect(mock.cloud.publishedRevision).toBe(published);
+    expect(list.total.value).toBe(23);
+    expect(list.marketSummary.value?.selected).toBe(23);
+    filter.value = 'specific';
+    await settle();
+    expect(list.total.value).toBe(1);
+    expect(list.marketSummary.value?.selected).toBe(23);
+    dispose?.();
+    const calls = mock.request.mock.calls.filter(([action]) => action === 'server_workspace_list').length;
+    const reopened = setup(ref('US'), 'keywords');
+    await settle();
+    expect(reopened.list.total.value).toBe(23);
+    expect(mock.request.mock.calls.filter(([action]) => action === 'server_workspace_list')).toHaveLength(calls);
+  });
+  it('discards a pre-save response and never restores its 13-count cache on remount or another market', async () => {
+    let old!: (value: unknown) => void;
+    let delayed = true;
+    mock.request.mockImplementation(async (action, input) => {
+      if (action === 'server_workspace_facets') return { facets: {} };
+      if (delayed) return new Promise((resolve) => { old = resolve; });
+      const selected = input.market === 'MX' ? 4 : 23;
+      return { ...result(`fresh-${input.market}`, input.page), total: selected,
+        marketSummary: { total: 80, priority: 5, pending: 75, selected } };
+    });
+    const market = ref('US');
+    const { list } = setup(market, 'keywords');
+    await settle();
+    delayed = false;
+    mock.cloud.keywordReviewRevision += 1;
+    await settle();
+    expect(list.total.value).toBe(23);
+    old({ ...result('old-13'), total: 13, marketSummary: { total: 80, priority: 5, pending: 75, selected: 13 } });
+    await settle();
+    expect(list.total.value).toBe(23);
+    expect(list.rows.value[0]?.id).toBe('fresh-US');
+    market.value = 'MX';
+    await settle();
+    expect(list.total.value).toBe(4);
+    market.value = 'US';
+    await settle();
+    expect(list.total.value).toBe(23);
+    dispose?.();
+    const reopened = setup(ref('US'), 'keywords');
+    await settle();
+    expect(reopened.list.total.value).toBe(23);
   });
   it('clears market summary immediately for another market or account and leaves missing counts unknown', async () => {
     const summary = { total: 50, priority: 12, pending: 18, selected: 32, completed: 12, active: 3 };

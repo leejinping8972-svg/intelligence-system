@@ -658,6 +658,46 @@ describe('confirmed keyword review saves', () => {
     );
     expect(mock.state.keywords[0].reviewStatus).toBe('selected');
   });
+  it('invalidates keyword reads after a confirmed selection but never after a rejected save', async () => {
+    const cloud = await ready(10);
+    const published = cloud.cloudWorkspace.publishedRevision;
+    mock.request.mockImplementation(async (action) => {
+      if (action === 'server_patch_keywords') throw new Error('selection rejected');
+      return { entries: [], revisions: { published: 'qa' }, active: 0, generatedAt: 'now' };
+    });
+    const ids = mock.state.keywords.map((row: any) => row.id);
+    await expect(cloud.saveKeywordReviews(ids, 'selected')).rejects.toThrow('selection rejected');
+    expect(cloud.cloudWorkspace.keywordReviewRevision).toBe(0);
+    mock.request.mockImplementation(async (action, input) => action === 'server_patch_keywords'
+      ? { saved: true, reviewUpdates: input.updates.map(({ id, patch }: any) => ({ id, reviewStatus: patch.reviewStatus })) }
+      : { entries: [], revisions: { published: 'qa' }, active: 0, generatedAt: 'now' });
+    await cloud.syncCloudWorkspace();
+    expect(cloud.cloudWorkspace.keywordReviewRevision).toBe(1);
+    expect(cloud.cloudWorkspace.publishedRevision).toBe(published);
+    expect(mock.state.keywords.every((row: any) => row.reviewStatus === 'selected')).toBe(true);
+  });
+  it('starts a fresh list read after selection rather than joining a pre-save request', async () => {
+    const cloud = await ready();
+    let finishOld!: (value: unknown) => void;
+    let reads = 0;
+    mock.request.mockImplementation(async (action, input) => {
+      if (action === 'server_workspace_list') {
+        reads += 1;
+        if (reads === 1) return new Promise((resolve) => { finishOld = resolve; });
+        return { total: 23 };
+      }
+      if (action === 'server_patch_keywords') return { saved: true, reviewUpdates: input.updates.map(({ id, patch }: any) => ({ id, reviewStatus: patch.reviewStatus })) };
+      return { entries: [], revisions: { published: 'qa' }, active: 0, generatedAt: 'now' };
+    });
+    const input = { collection: 'keywords', review: 'selected', market: 'US' };
+    const stale = cloud.cloudRequest('server_workspace_list', input);
+    await vi.waitFor(() => expect(finishOld).toBeTypeOf('function'));
+    await cloud.saveKeywordReviews(['review-0'], 'selected');
+    await expect(cloud.cloudRequest('server_workspace_list', input)).resolves.toEqual({ total: 23 });
+    expect(reads).toBe(2);
+    finishOld({ total: 13 });
+    await stale;
+  });
   it('waits for an existing background read and then the actual save acknowledgment', async () => {
     const cloud = await ready();
     let finishRead!: (value: unknown) => void;

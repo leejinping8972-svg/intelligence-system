@@ -1,0 +1,29 @@
+/* Hallmark · macrostructure: Map / Diagram · theme: Cobalt · nav: N9 · footer: Ft2 */
+/* Hallmark · pre-emit critique: P4 H5 E4 S5 R5 V4 */
+:root {
+  --login-color-paper: #ffffff;
+  --login-color-panel: #f2f6fc;
+  --login-color-ink: #162742;
+  --login-color-muted: #596a81;
+  --login-color-rule: #ccd7e6;
+  --login-color-grid: #e2eaf5;
+  --login-color-accent: #2456d7;
+  --login-color-active: #1943b3;
+  --login-color-pale: #dce8ff;
+  --login-color-globe: #e8f0ff;
+  --login-color-land: #c2d5f7;
+  --login-color-line: #91ade1;
+  --login-color-error: #ab2434;
+  --login-color-error-paper: #fff3f4;
+  --login-font-display: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --login-font-body: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --login-font-mono: 'SFMono-Regular', Consolas, monospace;
+  --login-space-xs: 8px;
+  --login-space-sm: 16px;
+  --login-space-md: 24px;
+  --login-space-lg: 32px;
+  --login-space-xl: 48px;
+  --login-radius: 8px;
+  --login-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --login-dur-short: 180ms;
+}

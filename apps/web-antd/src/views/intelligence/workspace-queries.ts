@@ -47,7 +47,13 @@ interface CachedPage {
 }
 const cache = new Map<string, CachedPage>();
 function keyOf(input: object) {
-  return JSON.stringify([session.user?.id, input]);
+  return JSON.stringify([
+    session.user?.id,
+    input,
+    (input as { collection?: string }).collection === 'keywords'
+      ? cloudWorkspace.keywordReviewRevision
+      : undefined,
+  ]);
 }
 async function requestPage<T>(
   input: object,
@@ -69,6 +75,9 @@ async function requestPage<T>(
     { signal, priority: 'foreground' },
   ).then((value) => {
     signal?.throwIfAborted();
+    // An older request may finish after another page confirms a review save.
+    // It must not repopulate the cache used when that page is opened again.
+    if (key !== keyOf(input)) return value;
     cache.delete(key);
     cache.set(key, { value, at: Date.now() });
     while (cache.size > 20) cache.delete(cache.keys().next().value!);
@@ -217,6 +226,12 @@ export function useWorkspaceList<T extends { id: string }>(
     () => cloudWorkspace.publishedRevision,
     () => {
       if (active) void reload(true);
+    },
+  );
+  watch(
+    () => cloudWorkspace.keywordReviewRevision,
+    () => {
+      if (collection === 'keywords' && active) void reload(true);
     },
   );
   onActivated(() => {

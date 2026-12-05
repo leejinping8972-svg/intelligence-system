@@ -13,6 +13,7 @@ import type {
 import { computed, reactive, watch } from 'vue';
 
 import officialTrendSnapshots from '../../../../../workers/site-discovery/data/trends-snapshots.json';
+import { currentPlatformName, platformName } from '../../platform-name';
 import { trendComparisons } from './trend-comparison';
 
 export type Market = 'MX' | 'US' | 'VN';
@@ -718,8 +719,8 @@ export interface BrandingSettings {
   logo: string;
 }
 export const defaultBranding: BrandingSettings = {
-  appName: '知衡情报',
-  workspaceName: '知衡工作区',
+  appName: platformName,
+  workspaceName: '选品监控工作区',
   businessName: '大健康跨境市场情报',
   environmentLabel: '前台演示',
   logo: `${import.meta.env.BASE_URL}hci-logo.svg`,
@@ -1008,13 +1009,15 @@ const bootBranding = (
 ).__hciBranding;
 if (bootBranding) Object.assign(state.branding, bootBranding);
 else if (import.meta.env.VITE_HCI_SERVER === 'true')
-  state.branding.appName = '情报工作区';
+  state.branding.appName = platformName;
 window.addEventListener('hci:branding-changed', (event) => {
   Object.assign(state.branding, (event as CustomEvent).detail);
 });
 watch(
   () => [state.branding.appName, state.branding.logo],
   () => {
+    state.branding.appName = currentPlatformName(state.branding.appName);
+    document.title = state.branding.appName;
     try {
       localStorage.setItem(
         'intelligence-public-branding-v1',
@@ -1027,6 +1030,7 @@ watch(
       /* Storage can be disabled. */
     }
   },
+  { immediate: true },
 );
 if (
   import.meta.env.VITE_HCI_SERVER === 'true' ||

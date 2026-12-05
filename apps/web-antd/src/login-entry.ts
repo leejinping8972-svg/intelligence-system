@@ -1,6 +1,7 @@
 import { createApp, h, ref } from 'vue';
 
 import LoginScreen from './login-screen.vue';
+import { platformName } from './platform-name';
 import { brandingEvent, type PublicBranding } from './public-branding';
 import SessionEntryStatus from './session-entry-status.vue';
 import {
@@ -19,7 +20,7 @@ export function startLoginEntry() {
       : url;
   const branding = ref<PublicBranding>(
     (window as Window & { __hciBranding?: PublicBranding }).__hciBranding ?? {
-      appName: import.meta.env.VITE_APP_TITLE,
+      appName: platformName,
       logo: `${base}hci-logo.svg`,
     },
   );

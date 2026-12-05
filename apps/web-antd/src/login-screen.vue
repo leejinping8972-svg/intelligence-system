@@ -3,7 +3,9 @@ import type { PublicBranding } from './public-branding';
 
 import { computed, reactive, ref } from 'vue';
 
-import { login, session, startSso } from './views/intelligence/session';
+import MarketIllustration from './login/market-illustration.vue';
+import './login/tokens.css';
+import { login, rememberedUsername, session, startSso } from './views/intelligence/session';
 
 const props = defineProps<{
   branding: PublicBranding;
@@ -12,12 +14,11 @@ const props = defineProps<{
   statusError?: string;
 }>();
 defineEmits<{ retry: [] }>();
-const heroImage = `${import.meta.env.BASE_URL}health-research.jpg`;
 const busy = ref(false);
 const error = ref(props.initialError || '');
 const showPassword = ref(false);
 const form = reactive({
-  username: '',
+  username: session.setupRequired ? '' : rememberedUsername(),
   displayName: '',
   password: '',
   confirmPassword: '',
@@ -31,14 +32,9 @@ async function submit() {
   if (!session.user) {
     if (!form.username.trim()) error.value = '请填写账号';
     else if (!form.password) error.value = '请填写密码';
-    else if (setup.value && !form.setupCode.trim())
-      error.value = '请填写原研究访问码';
-    else if (setup.value && !form.displayName.trim())
-      error.value = '请填写姓名';
-    else if (
-      setup.value &&
-      (form.password.length < 8 || form.password.length > 128)
-    )
+    else if (setup.value && !form.setupCode.trim()) error.value = '请填写原研究访问码';
+    else if (setup.value && !form.displayName.trim()) error.value = '请填写姓名';
+    else if (setup.value && (form.password.length < 8 || form.password.length > 128))
       error.value = '管理员密码需要8～128个字符';
     else if (setup.value && form.password !== form.confirmPassword)
       error.value = '两次输入的密码不一致';
@@ -70,289 +66,162 @@ async function submit() {
 
 <template>
   <main class="admin-login">
-    <aside class="admin-login-visual">
-      <img :src="heroImage" alt="健康研究与医疗用品" />
-      <div>
-        <img :src="branding.logo" alt="" /><strong>{{
-          branding.appName
-        }}</strong>
+    <section class="admin-login-story" aria-label="跨境选品监控">
+      <header class="admin-login-brand">
+        <img :src="branding.logo" alt="" width="36" height="36" />
+        <strong>{{ branding.appName }}</strong>
+      </header>
+      <div class="admin-login-intro">
+        <p class="admin-login-eyebrow">CROSS-BORDER PRODUCT INTELLIGENCE</p>
+        <h2>发现市场机会，<br />让选品有据可循。</h2>
+        <p>
+          从关键词出发，连接商品、独立站与广告，<br
+            class="desktop-break"
+          />持续跟踪值得关注的市场信号。
+        </p>
       </div>
-    </aside>
-    <section class="admin-login-card">
-      <h1>{{ setup ? '创建首位管理员' : '登录工作区' }}</h1>
-      <p>
-        {{
-          setup
-            ? '使用原研究访问码验证身份，设置你的管理员账号。'
-            : '使用管理员或研究员账号，继续市场研究。'
-        }}
-      </p>
-      <form class="admin-login-form" novalidate @submit.prevent="submit">
-        <label v-if="setup">原研究访问码
-          <input
-            v-model="form.setupCode"
-            type="password"
-            name="setupCode"
-            autocomplete="off"
-            placeholder="仅用于首次创建管理员"
-            required
-          />
-        </label>
-        <label>账号
-          <input
-            v-model="form.username"
-            name="username"
-            autocomplete="username"
-            placeholder="输入账号"
-            maxlength="64"
-            required
-          />
-        </label>
-        <label v-if="setup">姓名
-          <input
-            v-model="form.displayName"
-            name="displayName"
-            autocomplete="name"
-            placeholder="例如：系统管理员"
-            maxlength="100"
-            required
-          />
-        </label>
-        <label>密码
-          <input
-            v-model="form.password"
-            :type="showPassword ? 'text' : 'password'"
-            name="password"
-            :autocomplete="setup ? 'new-password' : 'current-password'"
-            :placeholder="setup ? '8～128个字符，支持密码管理器' : '输入密码'"
-            maxlength="128"
-            required
-          />
-        </label>
-        <label v-if="setup">确认密码
-          <input
-            v-model="form.confirmPassword"
-            :type="showPassword ? 'text' : 'password'"
-            name="confirmPassword"
-            autocomplete="new-password"
-            placeholder="再次输入密码"
-            required
-          />
-        </label>
-        <label class="admin-login-reveal"><input v-model="showPassword" type="checkbox" />显示密码</label>
-        <div v-if="error || statusError" class="admin-login-error" role="alert">
-          {{ error || statusError }}
-        </div>
-        <button
-          v-if="statusError"
-          type="button"
-          class="admin-login-retry"
-          @click="$emit('retry')"
-        >
-          重新连接
-        </button>
-        <button
-          type="submit"
-          class="admin-login-submit"
-          :disabled="busy || !session.checked"
-          :aria-busy="busy"
-        >
-          {{
-            busy
-              ? '正在进入…'
-              : session.user
-                ? '进入工作区'
-                : setup
-                  ? '创建管理员并进入'
-                  : '登录'
-          }}
-        </button>
-      </form>
-      <button
-        v-if="session.ssoEnabled && !setup"
-        type="button"
-        class="admin-login-sso"
-        @click="startSso()"
+      <figure
+        class="admin-login-visual"
+        aria-label="连接商品发现、关键词关联与趋势监控的全球航线插画"
       >
-        使用全球电商AI经营平台登录
-      </button>
-      <div class="admin-login-foot">
-        HTTPS 安全连接 · 登录有效期最长12小时 · 闲置2小时自动退出
+        <MarketIllustration />
+      </figure>
+      <footer class="admin-login-story-foot">
+        <span>关键词研究</span><i aria-hidden="true">/</i><span>多源关联</span
+        ><i aria-hidden="true">/</i><span>持续监控</span>
+      </footer>
+    </section>
+    <section class="admin-login-access" aria-labelledby="login-title">
+      <div class="admin-login-card">
+        <p class="admin-login-welcome">{{ setup ? '开始使用' : '欢迎回来' }}</p>
+        <h1 id="login-title">{{ setup ? '创建首位管理员' : '登录选品监控平台' }}</h1>
+        <p class="admin-login-description">
+          {{ setup ? '验证身份，创建你的管理员账号。' : '登录账号，继续你的市场研究。' }}
+        </p>
+        <form
+          class="admin-login-form"
+          novalidate
+          :aria-describedby="error || statusError ? 'login-error' : undefined"
+          @submit.prevent="submit"
+        >
+          <label v-if="setup"
+            >原研究访问码
+            <input
+              v-model="form.setupCode"
+              type="password"
+              name="setupCode"
+              autocomplete="off"
+              placeholder="仅用于首次创建管理员"
+              required
+            />
+          </label>
+          <label
+            >账号
+            <input
+              v-model="form.username"
+              name="username"
+              autocomplete="username"
+              placeholder="输入账号"
+              maxlength="64"
+              required
+            />
+          </label>
+          <label v-if="setup"
+            >姓名
+            <input
+              v-model="form.displayName"
+              name="displayName"
+              autocomplete="name"
+              placeholder="例如：系统管理员"
+              maxlength="100"
+              required
+            />
+          </label>
+          <label
+            >密码
+            <input
+              v-model="form.password"
+              :type="showPassword ? 'text' : 'password'"
+              name="password"
+              :autocomplete="setup ? 'new-password' : 'current-password'"
+              :placeholder="setup ? '8～128个字符，支持密码管理器' : '输入密码'"
+              maxlength="128"
+              required
+            />
+          </label>
+          <label v-if="setup"
+            >确认密码
+            <input
+              v-model="form.confirmPassword"
+              :type="showPassword ? 'text' : 'password'"
+              name="confirmPassword"
+              autocomplete="new-password"
+              placeholder="再次输入密码"
+              required
+            />
+          </label>
+          <div class="admin-login-options">
+            <label class="admin-login-reveal"
+              ><input v-model="showPassword" type="checkbox" />显示密码</label
+            >
+            <span v-if="!setup">登录后自动记住账号</span>
+          </div>
+          <div v-if="error || statusError" id="login-error" class="admin-login-error" role="alert">
+            {{ error || statusError }}
+          </div>
+          <button
+            v-if="statusError"
+            type="button"
+            class="admin-login-retry"
+            @click="$emit('retry')"
+          >
+            重新连接
+          </button>
+          <button
+            type="submit"
+            class="admin-login-submit"
+            :disabled="busy || !session.checked"
+            :aria-busy="busy"
+          >
+            {{
+              busy
+                ? '正在进入…'
+                : session.user
+                  ? '进入工作区'
+                  : setup
+                    ? '创建管理员并进入'
+                    : '登录并进入'
+            }}
+          </button>
+        </form>
+        <button
+          v-if="session.ssoEnabled && !setup"
+          type="button"
+          class="admin-login-sso"
+          @click="startSso()"
+        >
+          使用全球电商AI经营平台登录
+        </button>
+        <div class="admin-login-foot">保持登录30天 · 退出登录后需重新验证</div>
       </div>
+      <p class="admin-login-secure">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path
+            d="M10 2L16 4.5V9C16 13 13.5 16 10 18C6.5 16 4 13 4 9V4.5L10 2Z"
+            stroke="currentColor"
+            stroke-width="1.4"
+          />
+          <path
+            d="M7 9.5L9 11.5L13 7.5"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          /></svg
+        >安全登录，专注每一次选品决策
+      </p>
     </section>
   </main>
 </template>
 
-<style scoped>
-:global(body) {
-  margin: 0;
-}
-.admin-login,
-.admin-login * {
-  box-sizing: border-box;
-  letter-spacing: 0;
-}
-.admin-login {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(380px, 480px);
-  min-height: 100vh;
-  background: #fff;
-  color: #1d2939;
-  font:
-    13px/1.6 'PingFang SC',
-    'Microsoft YaHei',
-    sans-serif;
-}
-.admin-login-visual {
-  position: relative;
-  overflow: hidden;
-  background: #173b70;
-}
-.admin-login-visual > img {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.admin-login-visual::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, #10264433, #102644b8);
-}
-.admin-login-visual > div {
-  position: absolute;
-  z-index: 1;
-  left: 36px;
-  right: 28px;
-  bottom: 40px;
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  color: white;
-  font-size: 24px;
-  overflow-wrap: anywhere;
-}
-.admin-login-visual > div img {
-  flex: 0 0 40px;
-  width: 40px;
-  height: 40px;
-  object-fit: contain;
-}
-.admin-login-card {
-  width: 100%;
-  max-width: 440px;
-  margin: auto;
-  padding: 36px;
-}
-h1 {
-  margin: 0 0 8px;
-  font-size: 24px;
-  line-height: 1.4;
-}
-p {
-  margin: 0 0 24px;
-  color: #667085;
-}
-.admin-login-form > label:not(.admin-login-reveal) {
-  display: grid;
-  gap: 6px;
-  margin-bottom: 20px;
-}
-input:not([type='checkbox']) {
-  width: 100%;
-  height: 38px;
-  padding: 6px 11px;
-  border: 1px solid #d9d9d9;
-  border-radius: 6px;
-  background: #fff;
-  color: #1d2939;
-  font: inherit;
-}
-input:focus-visible,
-button:focus-visible {
-  outline: 2px solid #2563ff;
-  outline-offset: 2px;
-}
-input::placeholder {
-  color: #9298a3;
-}
-.admin-login-reveal {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: -6px 0 20px;
-  color: #667085;
-}
-.admin-login-reveal input {
-  margin: 0;
-  accent-color: #2563ff;
-}
-button {
-  font: inherit;
-  cursor: pointer;
-}
-.admin-login-submit,
-.admin-login-sso {
-  width: 100%;
-  min-height: 40px;
-  padding: 7px 12px;
-  border: 1px solid #d9d9d9;
-  border-radius: 6px;
-  background: white;
-  color: #1d2939;
-}
-.admin-login-submit {
-  border-color: #2563ff;
-  background: #2563ff;
-  color: white;
-  font-size: 16px;
-}
-.admin-login-submit:disabled {
-  opacity: 0.65;
-  cursor: wait;
-}
-.admin-login-sso {
-  margin-top: 12px;
-}
-.admin-login-error {
-  margin: 0 0 16px;
-  padding: 8px 12px;
-  border: 1px solid #ffccc7;
-  border-radius: 6px;
-  background: #fff2f0;
-  color: #a8071a;
-  overflow-wrap: anywhere;
-}
-.admin-login-retry {
-  margin-bottom: 12px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: #2563ff;
-}
-.admin-login-foot {
-  margin-top: 18px;
-  color: #667085;
-  font-size: 12px;
-}
-@media (max-width: 768px) {
-  .admin-login {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 180px 1fr;
-  }
-  .admin-login-visual {
-    min-height: 180px;
-  }
-  .admin-login-visual > div {
-    left: 20px;
-    right: 20px;
-    bottom: 20px;
-    font-size: 18px;
-  }
-  .admin-login-card {
-    padding: 24px;
-  }
-}
-</style>
+<style scoped src="./login/styles.css"></style>

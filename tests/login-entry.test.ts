@@ -15,6 +15,7 @@ vi.mock('../apps/web-antd/src/application', () => ({
   initApplication: mocks.initApplication,
 }));
 vi.mock('../apps/web-antd/src/views/intelligence/session', () => ({
+  rememberedUsername: () => '',
   login: vi.fn(),
   session: mocks.session,
   refreshSession: mocks.refreshSession,
