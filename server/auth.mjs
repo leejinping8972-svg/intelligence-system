@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 
 import { lock, pool, sql, unlock } from './database.mjs';
 import { readCredentials } from './local-provider.mjs';
-import { SESSION_IDLE_MS } from './session-policy.mjs';
+import { SESSION_DURATION_MS, SESSION_IDLE_MS } from './session-policy.mjs';
 
 const derive = promisify(scrypt);
 const cookieName = '__Host-is_session';
@@ -56,16 +56,19 @@ function cookie(response, token = '', seconds = 0) {
     `${cookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${seconds}`,
   );
 }
-export async function sessionUser(request, touch = false, connection = pool) {
-  const token = String(request.headers.cookie || '')
+function sessionToken(request) {
+  return String(request.headers.cookie || '')
     .split(';')
     .map((part) => part.trim())
     .find((part) => part.startsWith(`${cookieName}=`))
     ?.slice(cookieName.length + 1);
+}
+export async function sessionUser(request, touch = false, connection = pool) {
+  const token = sessionToken(request);
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const now = Date.now();
   const { rows } = await connection.query(
-    'SELECT u.*,s.token_hash,s.last_seen_at FROM admin_sessions s JOIN admin_users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>$2 AND s.last_seen_at>$3 AND u.enabled=1',
+    'SELECT u.*,s.token_hash,s.last_seen_at,s.created_at AS session_created_at,s.expires_at AS session_expires_at FROM admin_sessions s JOIN admin_users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>$2 AND s.last_seen_at>$3 AND u.enabled=1',
     [sha(token), now, now - SESSION_IDLE_MS],
   );
   const user = rows[0];
@@ -101,7 +104,7 @@ async function signIn(user, response, { action, attemptKey, connection = pool } 
   const writes = [
     connection.query(
       'INSERT INTO admin_sessions(token_hash,user_id,created_at,expires_at,last_seen_at) VALUES($1,$2,$3,$4,$3)',
-      [sha(token), user.id, now, now + 12 * 60 * 60_000],
+      [sha(token), user.id, now, now + SESSION_DURATION_MS],
     ),
     connection.query('UPDATE admin_users SET last_login_at=$2 WHERE id=$1', [
       user.id,
@@ -119,7 +122,7 @@ async function signIn(user, response, { action, attemptKey, connection = pool } 
   const results = await Promise.allSettled(writes);
   const failed = results.find((result) => result.status === 'rejected');
   if (failed) throw failed.reason;
-  cookie(response, token, 12 * 60 * 60);
+  cookie(response, token, SESSION_DURATION_MS / 1000);
   scheduleSessionCleanup(now);
   return { user: publicUser({ ...user, last_login_at: now }) };
 }
@@ -193,11 +196,26 @@ async function failedAttempt(key, ipKey) {
   }
 }
 export async function authAction(input, request, response, user) {
-  if (input.action === 'auth_status')
+  if (input.action === 'auth_status') {
+    const token = sessionToken(request);
+    // Upgrade still-valid cookies issued by the old 12-hour policy once.
+    // Expired/revoked cookies cannot reach this branch with an authenticated user.
+    if (
+      user?.token_hash && token && sha(token) === user.token_hash &&
+      Number(user.session_expires_at) - Number(user.session_created_at) < SESSION_DURATION_MS
+    ) {
+      const now = Date.now();
+      const updated = await pool.query(
+        'UPDATE admin_sessions SET expires_at=$2,last_seen_at=$3 WHERE token_hash=$1 AND expires_at>$3 AND expires_at-created_at<$4 AND user_id IN (SELECT id FROM admin_users WHERE enabled=1)',
+        [user.token_hash, now + SESSION_DURATION_MS, now, SESSION_DURATION_MS],
+      );
+      if (updated.rowCount === 1) cookie(response, token, SESSION_DURATION_MS / 1000);
+    }
     return {
       setupRequired: user?.id ? false : await setupRequired(),
       user: publicUser(user),
     };
+  }
   if (input.action === 'auth_login' || input.action === 'auth_setup') {
     const ip = String(
       request.headers['x-forwarded-for'] || request.socket.remoteAddress,

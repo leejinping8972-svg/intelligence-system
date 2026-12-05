@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../apps/web-antd/src/views/intelligence/session', () => ({
   login: mocks.login,
+  rememberedUsername: () => '',
   session: mocks.session,
   startSso: mocks.startSso,
 }));

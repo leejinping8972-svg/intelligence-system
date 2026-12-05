@@ -29,10 +29,29 @@ export const session = reactive({
 });
 let sessionRequest: Promise<SessionStatus> | undefined;
 let sessionRevision = 0;
+const usernameStorageKey = 'hci-login-username-v1';
+
+export function rememberedUsername() {
+  try {
+    const username = localStorage.getItem(usernameStorageKey) || '';
+    return /^[a-z0-9][a-z0-9_.-]{2,63}$/i.test(username) ? username : '';
+  } catch {
+    // Login remains available when browser storage has been disabled.
+    return '';
+  }
+}
 
 function applySession(result: Partial<SessionStatus>) {
   Object.assign(session, result, { checked: true });
-  if (session.user) startUserActivity();
+  if (session.user) {
+    try {
+      // Only the account name is stored here. The session token stays in the HttpOnly cookie.
+      localStorage.setItem(usernameStorageKey, session.user.username);
+    } catch {
+      // A blocked preference write must not turn a successful login into an error.
+    }
+    startUserActivity();
+  }
 }
 
 function invalidateSessionRequest() {

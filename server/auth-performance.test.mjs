@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { registerHooks } from 'node:module';
 /* oxlint-disable vitest/no-import-node-test -- Runs real authentication SQL in disposable PostgreSQL. */
 import test from 'node:test';
@@ -10,6 +10,7 @@ import {
 
 import { PGlite } from '@electric-sql/pglite';
 import { identitySchema } from './identity-store.mjs';
+import { SESSION_DURATION_MS, SESSION_IDLE_MS } from './session-policy.mjs';
 
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 const request = {
@@ -281,6 +282,96 @@ test('authentication keeps security checks while removing serial login work', as
       },
     );
 
+    await t.test('upgrades an active legacy cookie once without another credential prompt', async () => {
+      const token = randomBytes(32).toString('hex');
+      const legacy = { headers: { cookie: `__Host-is_session=${token}` } };
+      const now = Date.now();
+      await db.query('INSERT INTO admin_sessions VALUES($1,$2,$3,$4,$3)', [
+        sha(token), owner.id, now, now + 12 * 60 * 60_000,
+      ]);
+      const user = await sessionUser(legacy);
+      const reply = response();
+      const result = await authAction({ action: 'auth_status' }, legacy, reply, user);
+      assert.equal(result.user.id, owner.id);
+      assert.match(reply.headers['set-cookie'], /Max-Age=2592000$/);
+      assert.ok(reply.headers['set-cookie'].startsWith(`__Host-is_session=${token};`));
+      const upgraded = await sessionUser(legacy);
+      assert.ok(Number(upgraded.session_expires_at) >= now + SESSION_DURATION_MS);
+      queries.length = 0;
+      const unchanged = response();
+      await authAction({ action: 'auth_status' }, legacy, unchanged, upgraded);
+      assert.equal(queries.length, 0);
+      assert.equal(unchanged.headers['set-cookie'], undefined);
+      await authAction({ action: 'auth_logout' }, legacy, response(), upgraded);
+      assert.equal(await sessionUser(legacy), null);
+      const rejected = response();
+      const anonymous = await authAction({ action: 'auth_status' }, legacy, rejected, null);
+      assert.equal(anonymous.user, null);
+      assert.equal(rejected.headers['set-cookie'], undefined);
+    });
+
+    await t.test('concurrent status and stale SSO reads cannot extend a session repeatedly or restore revoked accounts', async () => {
+      const createLegacy = async () => {
+        const token = randomBytes(32).toString('hex');
+        const headers = { cookie: `__Host-is_session=${token}` };
+        const now = Date.now();
+        await db.query('INSERT INTO admin_sessions VALUES($1,$2,$3,$4,$3)', [
+          sha(token), owner.id, now, now + 12 * 60 * 60_000,
+        ]);
+        const request = { headers };
+        return { request, user: await sessionUser(request) };
+      };
+      const legacy = await createLegacy();
+      const replies = [response(), response()];
+      await Promise.all(replies.map((reply) => authAction(
+        { action: 'auth_status' }, legacy.request, reply, legacy.user,
+      )));
+      assert.equal(replies.filter((reply) => reply.headers['set-cookie']).length, 1);
+      const upgraded = await sessionUser(legacy.request);
+      const expiresAt = upgraded.session_expires_at;
+      // A stale user from another in-flight status/SSO lookup is not enough to renew it.
+      const repeated = response();
+      await authAction({ action: 'auth_status' }, legacy.request, repeated, legacy.user);
+      assert.equal(repeated.headers['set-cookie'], undefined);
+      assert.equal((await sessionUser(legacy.request)).session_expires_at, expiresAt);
+
+      const disabled = await createLegacy();
+      await db.query('UPDATE admin_users SET enabled=0 WHERE id=$1', [owner.id]);
+      const denied = response();
+      await authAction({ action: 'auth_status' }, disabled.request, denied, disabled.user);
+      assert.equal(denied.headers['set-cookie'], undefined);
+      assert.equal(await sessionUser(disabled.request), null);
+      await db.query('UPDATE admin_users SET enabled=1 WHERE id=$1', [owner.id]);
+      const revoked = await createLegacy();
+      await authAction({ action: 'auth_logout' }, revoked.request, response(), revoked.user);
+      const stale = response();
+      await authAction({ action: 'auth_status' }, revoked.request, stale, revoked.user);
+      assert.equal(stale.headers['set-cookie'], undefined);
+      assert.equal(await sessionUser(revoked.request), null);
+    });
+
+    await t.test('persistent login survives inactivity and a fresh server module', async (st) => {
+      const saved = await db.query(
+        'SELECT created_at,expires_at FROM admin_sessions WHERE token_hash=$1',
+        [sha(signedRequest.headers.cookie.split('=')[1])],
+      );
+      assert.equal(
+        Number(saved.rows[0].expires_at) - Number(saved.rows[0].created_at),
+        SESSION_DURATION_MS,
+      );
+      const now = Date.now() + 3 * 24 * 60 * 60_000;
+      st.mock.method(Date, 'now', () => now);
+      // The fresh module has no in-memory session state from the original login.
+      const restored = await import('./auth.mjs?persistent-session-restart');
+      const user = await restored.sessionUser(signedRequest);
+      assert.equal(user.id, owner.id);
+      const result = await restored.authAction(
+        { action: 'auth_status' }, signedRequest, response(), user,
+      );
+      assert.equal(result.user.username, 'owner');
+      assert.equal(JSON.stringify(result).includes('password_hash'), false);
+    });
+
     await t.test(
       'unknown accounts retain failed-attempt accounting and lockout',
       async () => {
@@ -328,12 +419,12 @@ test('authentication keeps security checks while removing serial login work', as
         ]);
         await db.query(
           'UPDATE admin_sessions SET last_seen_at=$1 WHERE user_id=$2',
-          [Date.now() - 119 * 60_000, owner.id],
+          [Date.now() - SESSION_IDLE_MS + 60_000, owner.id],
         );
         assert.ok(await sessionUser(signedRequest));
         await db.query(
           'UPDATE admin_sessions SET last_seen_at=$1 WHERE user_id=$2',
-          [Date.now() - 121 * 60_000, owner.id],
+          [Date.now() - SESSION_IDLE_MS - 60_000, owner.id],
         );
         assert.equal(await sessionUser(signedRequest), null);
         await db.query(
@@ -479,7 +570,7 @@ test('authentication keeps security checks while removing serial login work', as
           reply,
           null,
         );
-        assert.match(reply.headers['set-cookie'], /Max-Age=43200$/);
+        assert.match(reply.headers['set-cookie'], /Max-Age=2592000$/);
         assert.equal(queries.length, 5);
         await drain();
         assert.equal(queries.length, 6);

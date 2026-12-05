@@ -233,7 +233,7 @@ A侧配置项（仓库中的compose已预留透传，默认关闭）：
 
 B侧相同概念反向配置：public_origin为B，peer_origin为A，本地标识chatviva-admin，对方标识intelligence-system。测试域名、密钥及测试管理员须与正式环境隔离；禁止测试流量写正式业务库。除健康检查外，不能将正式x-server-key或原研究访问码用作SSO密钥。
 
-A侧新增表 `admin_sso_tickets`，保存短期state/code及消费标记；启动迁移会创建，不更改业务表。数据库切换期间SSO返回503，进行中的临时state/code不随数据库迁移复制，用户重新发起即可。A侧正常会话仍使用 `__Host-is_session`（HttpOnly/Secure/SameSite=Strict），最长12小时、闲置30分钟失效。
+A侧新增表 `admin_sso_tickets`，保存短期state/code及消费标记；启动迁移会创建，不更改业务表。数据库切换期间SSO返回503，进行中的临时state/code不随数据库迁移复制，用户重新发起即可。A侧正常会话使用 `__Host-is_session`（HttpOnly/Secure/SameSite=Strict），按当前统一策略保持30天，退出登录、改密或停用后撤销；OIDC/管理员SSO仍检查同一会话。
 
 仓库Caddy配置已为 `/api/sso/*` 预留延迟写入的 `no-referrer`/`no-store` 响应头，防止通用站点策略覆盖SSO策略。集成时应验证完整HTTPS链路的实际响应头和日志脱敏。反向代理可按来源限制start/authorize请求；A服务对这两个浏览器动作各自所在服务实例共用每来源每分钟30次的短期限流，过量返回429。
 

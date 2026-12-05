@@ -136,6 +136,38 @@ test('selection, exclusion and other editable fields stay scoped to the requeste
   } finally { await h.db.close(); }
 });
 
+test('selecting ten pending keywords immediately changes 13 to 23 with unchanged published revision and scoped filters', async () => {
+  const h = await fixture();
+  try {
+    for (let i = 0; i < 23; i++)
+      await h.add({ id: `word-${i}`, term: `synthetic ingredient ${i}`, reviewStatus: i < 13 ? 'selected' : 'pending' });
+    await h.add({ id: 'foreign', term: 'synthetic ingredient 13', market: 'MX' });
+    const input = { collection: 'keywords', market: 'US', review: 'selected', pageSize: 100 };
+    const before = await h.reads.list(input);
+    assert.equal(before.total, 13);
+    const result = await h.patch(Array.from({ length: 10 }, (_, i) => ({ id: `word-${13 + i}`, patch: { reviewStatus: 'selected' } })));
+    assert.equal(result.savedIds.length, 10);
+    assert.equal(result.reviewUpdates.length, 10);
+    const after = await h.reads.list(input);
+    assert.equal(after.total, 23);
+    assert.equal(after.marketSummary.selected, 23);
+    assert.equal(after.revisions.published, before.revisions.published);
+    assert.notEqual(after.revisions.keywords, before.revisions.keywords);
+    for (let i = 13; i < 23; i++) {
+      assert.equal((await h.raw(`word-${i}`)).reviewStatus, 'selected');
+      assert.equal(after.rows.find((row) => row.id === `word-${i}`).reviewStatus, 'selected');
+    }
+    const filtered = await h.reads.list({ ...input, search: 'ingredient 22' });
+    assert.equal(filtered.total, 1);
+    assert.equal(filtered.marketSummary.selected, 23);
+    assert.equal((await h.reads.list({ ...input, market: 'MX' })).total, 1);
+    assert.equal((await h.reads.list({ ...input, market: 'ALL' })).total, 24);
+    await h.patch([{ id: 'word-22', patch: { reviewStatus: 'pending' } }]);
+    assert.equal((await h.reads.list(input)).total, 22);
+    assert.equal((await h.reads.list(input)).marketSummary.selected, 22);
+  } finally { await h.db.close(); }
+});
+
 test('missing requested IDs reject the entire batch and projection failures roll back source, revisions and queue', async () => {
   const h = await fixture();
   try {

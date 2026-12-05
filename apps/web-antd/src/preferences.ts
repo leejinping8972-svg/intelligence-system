@@ -4,6 +4,8 @@ import {
   definePreferencesExtension,
 } from '@vben/preferences';
 
+import { platformName } from './platform-name';
+
 interface WebAntdPreferencesExtension {
   defaultTableSize: number;
   enableFormFullscreen: boolean;
@@ -19,7 +21,7 @@ interface WebAntdPreferencesExtension {
 export const overridesPreferences = defineOverridesPreferences({
   // overrides
   app: {
-    name: import.meta.env.VITE_APP_TITLE,
+    name: platformName,
     defaultHomePath: '/overview',
     defaultAvatar: `${import.meta.env.BASE_URL}hci-logo.svg`,
     enableCheckUpdates: false,

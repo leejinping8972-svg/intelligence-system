@@ -19,7 +19,7 @@
 | 后端相关测试 | 65项通过，0失败、0跳过；包括真实OIDC库、HTTP、隔离PGlite SQL、实际现有auth模块，以及旧协议兼容回归 |
 | 浏览器双向登录 | 1项完整场景通过；本机两个不同站点的HTTPS域名、临时证书、真实Edge浏览器和Cookie，隔离合成账号 |
 | 关键安全断言 | 客户端密钥错误、回调篡改、跨站POST、强制PKCE及错误verifier、签名/issuer/aud/nonce、重放与并发兑换、停用/改密/退出撤销、目录权限、明文凭据不入库 |
-| 会话场景 | 我方先登录→对方；对方先登录→我方；已有统一会话再次跳转；源账号切换后目标确认并切换；重建Provider后会话保持；30分钟空闲/12小时边界复用原auth检查 |
+| 会话场景 | 我方先登录→对方；对方先登录→我方；已有统一会话再次跳转；源账号切换后目标确认并切换；重建Provider后会话保持；30天有效期与退出/改密/停用复用统一auth检查 |
 | 前端相关测试 | 20项通过；登录状态、旧SSO导航、个人key兼容行为 |
 | 类型检查 | 完整Web `vue-tsc --noEmit --skipLibCheck` 和根目录 `pnpm check:type` 均通过；后者扫描38个包、实际1项typecheck任务成功 |
 | 前端构建 | server/history/`/admin/` 模式独立production构建通过，产物在忽略目录 `.artifacts/unified-identity-build` |

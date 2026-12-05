@@ -1,3 +1,5 @@
+import { currentPlatformName } from './platform-name';
+
 export interface PublicBranding {
   appName: string;
   logo: string;
@@ -11,7 +13,7 @@ function apply(value: unknown, base: string) {
   if (typeof candidate?.appName !== 'string' || !candidate.appName.trim()) return;
   const logo = typeof candidate.logo === 'string' ? candidate.logo : '';
   const branding: PublicBranding = {
-    appName: candidate.appName.trim().slice(0, 80),
+    appName: currentPlatformName(candidate.appName).slice(0, 80),
     logo: /^(?:https:\/\/|\/(?!\/)|data:image\/(?:png|jpeg|webp);base64,)/i.test(logo)
       ? logo
       : `${base}hci-logo.svg`,
@@ -72,7 +74,9 @@ export async function initializePublicBranding(serverMode: boolean, base: string
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
     request,
-    new Promise<void>((resolve) => { timer = setTimeout(resolve, 1500); }),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, 1500);
+    }),
   ]);
   clearTimeout(timer);
 }
