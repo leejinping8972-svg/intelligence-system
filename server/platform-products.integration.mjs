@@ -249,7 +249,11 @@ try {
   const before = calls.length;
   await pool.query(
     "INSERT INTO research_requests(job_id,step,status,response) VALUES($1,$2,'done',$3)",
-    [cancelled.id, 'qa:done', { products: [amazon] }],
+    [
+      cancelled.id,
+      'qa:done',
+      { products: [{ ...amazon, titleZh: '肌酸软糖' }] },
+    ],
   );
   assert.equal(
     (await journalCollect(cancelled, 'qa:done', {})).products[0].id,
