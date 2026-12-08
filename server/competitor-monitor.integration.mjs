@@ -250,6 +250,7 @@ await competitorAction(
   admin,
 );
 await competitorTick(c, {
+  translate: async (_kind, records) => records,
   fetchHotwordSeed: async (_config, seed, request) =>
     request(seed, async () => ({
       rows: [
