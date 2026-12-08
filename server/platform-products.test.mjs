@@ -267,7 +267,27 @@ function harness(input, handler) {
     collect: async (j, step, r) => {
       calls.push({ step, request: r });
       if (r.sources[0] === 'field_analysis') return { patch: { titleZh: '肌酸软糖' }, analysis: { status: 'analyzed', fingerprint: r.sample.fingerprint, supplement: true } };
-      if (r.sources[0] === 'product_intake_source') return {};
+      if (r.sources[0] === 'product_intake_source') {
+        if (r.op === 'seller_identity' || r.op === 'seller_detail') {
+          const market = r.product?.market || r.product?.sourceMarket || 'US';
+          return {
+            patch: {
+              sellerName: 'QA seller',
+              sellerId: 'A1QAEXAMPLE1',
+              sellerDetails: {
+                status: 'available',
+                sellerName: 'QA seller',
+                sellerId: 'A1QAEXAMPLE1',
+                market,
+                businessName: 'QA',
+                businessAddress: ['Line 1'],
+                collectedAt: at,
+              },
+            },
+          };
+        }
+        return {};
+      }
       return handler(r);
     },
   };
@@ -440,9 +460,30 @@ test('persisted in-flight checkpoint resumes without consuming request allowance
   const docs = new Map();
   await runPlatformProducts(job, {
     translate: async (_kind, records) => records,
-    collect: async (_job, _step, request) => request.sources[0] === 'field_analysis'
-      ? { patch: {}, analysis: { status: 'analyzed', fingerprint: request.sample.fingerprint } }
-      : request.sources[0] === 'product_intake_source' ? {} : { products: [amz()], cached: true },
+    collect: async (_job, _step, request) => {
+      if (request.sources[0] === 'field_analysis')
+        return { patch: {}, analysis: { status: 'analyzed', fingerprint: request.sample.fingerprint } };
+      if (request.sources[0] === 'product_intake_source') {
+        if (request.op === 'seller_identity' || request.op === 'seller_detail')
+          return {
+            patch: {
+              sellerName: 'QA seller',
+              sellerId: 'A1QAEXAMPLE1',
+              sellerDetails: {
+                status: 'available',
+                sellerName: 'QA seller',
+                sellerId: 'A1QAEXAMPLE1',
+                market: 'US',
+                businessName: 'QA',
+                businessAddress: ['Line 1'],
+                collectedAt: at,
+              },
+            },
+          };
+        return {};
+      }
+      return { products: [amz()], cached: true };
+    },
     readProduct: async () => null,
     upsertProduct: async (p) => docs.set(p.id, p),
     linkKeyword: async () => {},

@@ -26,7 +26,7 @@ test('rerunning a seed reuses the persisted ID for metric patches and refreshes 
   for (const existingRecords of [undefined, [{ ...current, id: 'stale-browser-id' }]]) {
     const patches = [];
     let checkpoint;
-    await runJob({ id: 'rerun', input: validateJob({ seeds: existingRecords ? [] : ['MAGNESIUM'], markets: ['US'], sources: ['semrush'], limit: 1, existingRecords }), checkpoint: {} }, {
+    await runJob({ id: 'rerun', input: validateJob({ batch: '镁关键词重跑', seeds: existingRecords ? [] : ['MAGNESIUM'], markets: ['US'], sources: ['semrush'], limit: 1, existingRecords }), checkpoint: {} }, {
       checkCancelled: async () => {},
       usage: async () => ({ confirmed: 0, reserved: 0 }),
       saveKeyword: async (record) => mergeKeyword(current, record),
@@ -398,7 +398,7 @@ test('research pipeline merges Semrush and free suggestions with hard limit, the
   );
   assert.ok(calls.every((c) => !c.r.sources.includes('site_discovery')));
 });
-test('v3 scoring still requires volume and trends, KD alone completes competition, no Similarweb placeholder required', () => {
+test('v4 scoring rates available volume and trends, KD alone completes competition, and missing product evidence stays provisional', () => {
   const at = new Date().toISOString();
   const points = Array.from({ length: 53 }, (_, i) => ({
     date: new Date(Date.now() - (52 - i) * 7 * 86_400_000)
@@ -419,9 +419,9 @@ test('v3 scoring still requires volume and trends, KD alone completes competitio
     },
   };
   const a = assessKeyword(k);
-  assert.equal(a.version, 'concept-research-v3.2-30d');
-  assert.equal(a.coverage, 100);
-  assert.equal(a.status, 'rated');
+  assert.equal(a.version, 'product-research-v4.2-comparison');
+  assert.equal(a.coverage, 85);
+  assert.equal(a.status, 'provisional');
   assert.equal(a.dimensions.find((d) => d.key === 'competition').score, 71);
   assert.equal(typeof assessKeyword({ ...k, metrics: undefined }).score, 'number');
   assert.equal(
