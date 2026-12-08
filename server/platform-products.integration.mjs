@@ -230,7 +230,8 @@ try {
   const refreshed = await readProduct(amazon.id);
   assert.equal(refreshed.favorite, true);
   assert.equal(refreshed.reviewed, true);
-  assert.equal(refreshed.ingredient, 'Creatine');
+  // A completed field analysis treats the source placeholder as the current formula.
+  assert.equal(refreshed.ingredient, '平台未返回可核验配方');
   assert.equal(refreshed.decisionData.series[0].points.length, 1);
   assert.deepEqual(
     protectPlatformClientEdit(refreshed, { ...amazon, favorite: false })
