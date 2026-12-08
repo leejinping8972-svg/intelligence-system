@@ -1,5 +1,5 @@
 {
-  "name": "zhiheng-site-discovery-worker",
+  "name": "site-discovery-worker",
   "private": true,
   "type": "module",
   "scripts": {

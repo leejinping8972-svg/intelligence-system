@@ -1,6 +1,7 @@
 {
   "name": "intelligence-system",
   "version": "0.1.0",
+  "description": "面向美国、墨西哥和越南市场的跨境选品监控平台",
   "private": true,
   "keywords": [
     "monorepo",

@@ -2272,7 +2272,7 @@ function buildSourceCoverage(state, collector = null, freeData = null) {
     }
   ];
 }
-function buildRadarReport(findings, windowDays, marketLabel, appName = "\u60C5\u62A5\u5DE5\u4F5C\u533A") {
+function buildRadarReport(findings, windowDays, marketLabel, appName = "\u8DE8\u5883\u9009\u54C1\u76D1\u63A7\u5E73\u53F0") {
   const products = findings.filter((item) => item.type === "product");
   const concepts = findings.filter((item) => item.type === "concept");
   const ingredients3 = findings.filter((item) => item.type === "ingredient");

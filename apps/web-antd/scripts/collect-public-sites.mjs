@@ -16,7 +16,7 @@ const previousUrl = process.env.HCI_COLLECTOR_PREVIOUS_URL;
 const capturedAt = new Date().toISOString();
 const cutoff = Date.now() - 180 * 86_400_000;
 const agent =
-  'ZhihengPublicResearchBot/0.1 (+https://leejinping8972-svg.github.io/intelligence-system/)';
+  'SelectionMonitorBot/0.1 (+https://leejinping8972-svg.github.io/intelligence-system/)';
 
 async function readJson(path, fallback) {
   try {

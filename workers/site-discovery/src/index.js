@@ -722,7 +722,7 @@ async function fetchHtml(url) {
     headers: {
       accept: 'text/html,application/xhtml+xml',
       'user-agent':
-        'ZhihengMarketResearch/0.1 (+https://leejinping8972-svg.github.io/intelligence-system/)',
+        'SelectionMonitor/0.1 (+https://leejinping8972-svg.github.io/intelligence-system/)',
     },
     redirect: 'follow',
     signal: AbortSignal.timeout(8000),

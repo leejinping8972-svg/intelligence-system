@@ -7,6 +7,8 @@ import {
   TextRun,
 } from 'docx';
 import type { ResearchEvidence, ResearchReport } from './research-reports';
+
+import { platformName } from '../../platform-name';
 import { reportDocument, reportFilename } from './report-document';
 
 export async function reportDocx(
@@ -59,7 +61,7 @@ export async function reportDocx(
   });
   const doc = new Document({
     title: report.title,
-    creator: 'Luckdate 情报系统',
+    creator: platformName,
     styles: {
       default: {
         document: {

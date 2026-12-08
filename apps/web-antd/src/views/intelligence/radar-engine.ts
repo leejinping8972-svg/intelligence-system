@@ -728,7 +728,7 @@ export function buildRadarReport(
   findings: RadarFinding[],
   windowDays: number,
   marketLabel: string,
-  appName = '情报工作区',
+  appName = '跨境选品监控平台',
 ) {
   const products = findings.filter((item) => item.type === 'product');
   const concepts = findings.filter((item) => item.type === 'concept');
