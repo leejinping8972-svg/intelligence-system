@@ -1,6 +1,6 @@
-# 知衡情报
+# 跨境选品监控平台
 
-面向美国、墨西哥和越南市场的大健康跨境情报后台前端。项目基于 [Vben Admin](https://github.com/vbenjs/vue-vben-admin) 与 Ant Design Vue 构建。
+面向美国、墨西哥和越南市场的跨境选品监控平台前端。项目基于 [Vben Admin](https://github.com/vbenjs/vue-vben-admin) 与 Ant Design Vue 构建。
 
 ## 在线预览
 

@@ -1,6 +1,7 @@
 import process from 'node:process';
 
 import { pool } from './database.mjs';
+import { safeRequestUrl } from './request-log.mjs';
 import { recordSourceCall } from './source-usage.mjs';
 
 const providers = new Map([
@@ -26,7 +27,7 @@ export function publicUsageFetch(fetcher, journal, jobId) {
       step: url.pathname,
       sourceId,
       market: 'ALL',
-      url: url.toString(),
+      url: safeRequestUrl(url).url,
       method: options?.method || (typeof input === 'object' ? input.method : 'GET') || 'GET',
       project: () => ({ requests: 1 }),
     }, () => fetcher(input, options));
