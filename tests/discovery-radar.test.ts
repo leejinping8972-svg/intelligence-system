@@ -80,6 +80,9 @@ describe('daily discovery enters radar with truthful source decisions', () => {
     expect(findings.find((f) => f.type === 'product')?.status).toBe(
       'newly-discovered',
     );
+    expect(buildRadarReport(findings, 7, 'US')).toContain(
+      '跨境选品监控平台 · 新品雷达7天分析报告',
+    );
     expect(buildRadarReport(findings, 7, 'US')).toContain('1条新广告线索');
   });
   it('excludes old dates even if discovered today and never promotes unverified publishedAt', () => {

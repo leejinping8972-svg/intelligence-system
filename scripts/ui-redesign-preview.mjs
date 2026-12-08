@@ -48,9 +48,9 @@ export async function action(input) {
   if (input.action?.startsWith('server_keyword_views_')) return keywordViewsAction(input, { id: 'local-qa' });
   switch(input.action) {
     case 'auth_status': return { user:{id:'local-qa',username:'local-qa',displayName:'本地验收',role:'admin',enabled:true},ssoEnabled:false,setupRequired:false };
-    case 'public_branding': return {branding:{appName:'知衡情报',environmentLabel:'合成数据 · 本地',logo:'/hci-logo.svg'}};
+    case 'public_branding': return {branding:{appName:'跨境选品监控平台',environmentLabel:'合成数据 · 本地',logo:'/hci-logo.svg'}};
     case 'auth_touch': return {ok:true};
-    case 'server_workspace_bootstrap': return {entries:[{key:'branding:main',value:{appName:'知衡情报',workspaceName:'本地验收',businessName:'大健康跨境市场情报',environmentLabel:'合成数据 · 本地',logo:'/hci-logo.svg'}}],revisions:{published:'qa-1'},active:0,generatedAt:now,indexing:false};
+    case 'server_workspace_bootstrap': return {entries:[{key:'branding:main',value:{appName:'跨境选品监控平台',workspaceName:'本地验收',businessName:'大健康跨境市场情报',environmentLabel:'合成数据 · 本地',logo:'/hci-logo.svg'}}],revisions:{published:'qa-1'},active:0,generatedAt:now,indexing:false};
     case 'server_workspace_delta': return {business:{entries:[...sites.map(value=>({key:'sites:'+value.id,value})),...products.map(value=>({key:'products:'+value.id,value})),...ads.map(value=>({key:'ads:'+value.id,value}))]},keywords,tasks:[],revisions:{published:'qa-1'},generatedAt:now};
     case 'server_workspace_sync': return {ok:true};
     case 'server_workspace_list': { const data=filtered(input); if(input.collection==='products' && productSortKeys.includes(input.sort)) data.sort((a,b)=>compareProductValues(productSortValue(a,input.sort),productSortValue(b,input.sort),input.order)||a.id.localeCompare(b.id));const page=input.page||1,size=input.pageSize||20;return {rows:data.slice((page-1)*size,page*size).map(r=>({...projectRecord(input.collection,r).data,...(input.collection==='keywords'?keywordTrendList(r):{})})),total:data.length,page,pageSize:size,revisions:{published:'qa-1'},indexing:false}; }

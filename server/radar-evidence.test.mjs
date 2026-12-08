@@ -364,6 +364,7 @@ test('report preserves unscored candidates and does not claim validated commerci
     7,
     'US',
   );
+  assert.match(report, /^跨境选品监控平台 · 新品雷达7天分析报告/);
   assert.match(report, /线索评分为数据不足/);
   assert.doesNotMatch(report, /当前没有达到/);
   assert.match(report, /不包含成本、利润/);

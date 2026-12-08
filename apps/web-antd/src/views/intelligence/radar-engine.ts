@@ -3,6 +3,7 @@ import type { FreeSourceData, PublicSignal } from './public-sources';
 
 import { validDiscoveryDate } from '../../../../../server/discovery-newness.mjs';
 import { benefitSignal, ingredientSignal, signalKey } from '../../../../../workers/site-discovery/src/product-signal-rules.js';
+import { platformName } from '../../platform-name';
 import { discoveryDecision } from './discovery';
 import { trendComparisons } from './trend-comparison';
 
@@ -728,7 +729,7 @@ export function buildRadarReport(
   findings: RadarFinding[],
   windowDays: number,
   marketLabel: string,
-  appName = '情报工作区',
+  appName = platformName,
 ) {
   const products = findings.filter((item) => item.type === 'product');
   const concepts = findings.filter((item) => item.type === 'concept');

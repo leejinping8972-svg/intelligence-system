@@ -3,6 +3,7 @@ export function publicBranding(value = {}) {
     typeof value?.appName === 'string' && value.appName.trim()
       ? value.appName.trim().slice(0, 80)
       : '';
+  // Historical built-in names. They are not shown; saved configs still resolve to the current name.
   const appName = [
     '',
     '知衡情报',

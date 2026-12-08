@@ -15,7 +15,7 @@ const outputPath = resolve(
 );
 const previousUrl = process.env.HCI_FREE_SOURCES_PREVIOUS_URL || '';
 const userAgent =
-  'ZhihengPublicResearchBot/0.2 (+https://leejinping8972-svg.github.io/intelligence-system/)';
+  'SelectionMonitorBot/0.2 (+https://leejinping8972-svg.github.io/intelligence-system/)';
 const now = new Date();
 const collectedAt = now.toISOString();
 
@@ -213,7 +213,7 @@ async function collectPubmed(config) {
         sort: 'date',
         datetype: 'pdat',
         reldate: '45',
-        tool: 'zhiheng_intelligence',
+        tool: 'selection_monitor',
         email,
       });
       if (apiKey) searchParams.set('api_key', apiKey);
@@ -226,7 +226,7 @@ async function collectPubmed(config) {
           db: 'pubmed',
           id: ids.join(','),
           retmode: 'json',
-          tool: 'zhiheng_intelligence',
+          tool: 'selection_monitor',
           email,
         });
         if (apiKey) summaryParams.set('api_key', apiKey);
