@@ -203,6 +203,7 @@ c.query = async (text, params) => {
     throw new Error('synthetic write failure');
   return originalQuery(text, params);
 };
+const rollbackAt = '2026-09-22T01:00:00.000Z';
 await assert.rejects(
   () =>
     persistObservation(
@@ -211,14 +212,14 @@ await assert.rejects(
       'ads',
       { id: 'rollback-ad' },
       { ...event, id: 'rollback-event' },
-      'rollback-time',
+      rollbackAt,
     ),
   /synthetic/,
 );
 c.query = originalQuery;
 assert.equal(await db.read('business:ads:rollback-ad'), undefined);
 assert.equal(
-  await db.read('competitor:event:rollback-time:rollback-event'),
+  await db.read(`competitor:event:${rollbackAt}:rollback-event`),
   undefined,
 );
 
