@@ -633,7 +633,7 @@ await assert.rejects(
       { action: 'server_competitor_retry_site', id: recoveryTarget.id },
       admin,
     ),
-  /预算/,
+  /冷却/,
 );
 // Enabled targets recover automatically and write a shared host cooldown on 429.
 await db.write(`competitor:target:${recoveryTarget.id}`, {
@@ -685,7 +685,7 @@ assert.deepEqual(await db.read(recoveryRunName), autoRecovered);
 assert.equal(publicCalls, 2);
 assert.equal(paidCalls, 0);
 console.log(
-  'Public recovery integration passed: same-day automatic/manual recovery, cumulative budget, shared host cooldown, admin scope, one-shot paused targets, zero advertisement/Semrush calls.',
+  'Public recovery integration passed: same-day automatic/manual recovery, cooldown over request count, shared host cooldown, admin scope, one-shot paused targets, zero advertisement/Semrush calls.',
 );
 await (
   await import('./consumer-reports.integration.mjs')
