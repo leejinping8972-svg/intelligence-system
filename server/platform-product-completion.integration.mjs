@@ -113,7 +113,7 @@ try {
   await upsertProduct(website);
   const unsupported=await submitPlatformProductEnrichment({requestId:randomUUID(),productIds:[website.id]});
   assert.equal(unsupported.input.initialWork.length,0);
-  assert.equal((await readProduct(website.id)).dataCompletion.trend.status,'unsupported');
+  assert.equal((await readProduct(website.id)).dataCompletion.public_detail.status,'unsupported');
   await runPlatformProducts(unsupported,{collect});
   assert.equal(calls.length,10,'unsupported source never queries a same-name ASIN');
   await pool.query('DELETE FROM workspace_documents WHERE name=$1',[`business:products:${c.id}`]);
