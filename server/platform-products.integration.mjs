@@ -119,6 +119,30 @@ try {
   const calls = [];
   const collect = async (_job, step, r) => {
     calls.push(step);
+    if (r.sources?.[0] === 'field_analysis')
+      return {
+        patch: {},
+        analysis: { status: 'analyzed', fingerprint: r.sample.fingerprint },
+      };
+    if (r.op === 'seller_identity' || r.op === 'seller_detail') {
+      const market = r.product?.market || 'US';
+      return {
+        patch: {
+          sellerName: 'QA seller',
+          sellerId: 'A1QAEXAMPLE1',
+          sellerDetails: {
+            status: 'available',
+            sellerName: 'QA seller',
+            sellerId: 'A1QAEXAMPLE1',
+            market,
+            businessName: 'QA',
+            businessAddress: ['Line 1'],
+            collectedAt: at,
+          },
+        },
+      };
+    }
+    if (r.sources?.[0] === 'product_intake_source') return {};
     if (r.op === 'search') return { products: [amazon] };
     if (r.op === 'domains')
       return { domains: ['shop.example.com'], apiUnits: 20 };
