@@ -165,7 +165,8 @@ test('resource workflow isolated SQL: receipts, journal recovery, storage, reads
       await resumeResourceJob({ jobId: job.id });
       const done = await drain(job.id);
       assert.equal(done.status, 'completed');
-      assert.equal(done.checkpoint.reserved.requests, reserved + 1);
+      // The remaining keyword search reserves one source request plus one field-analysis request.
+      assert.equal(done.checkpoint.reserved.requests, reserved + 2);
       assert.equal(calls.length, before + 2);
       await assert.rejects(resumeResourceJob({ jobId: job.id }), /不可恢复/);
     });
