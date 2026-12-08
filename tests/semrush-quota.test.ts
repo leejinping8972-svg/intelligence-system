@@ -1,6 +1,9 @@
 /* eslint-disable vue/one-component-per-file -- Native control fixtures keep interactions observable. */
 import type { SourceUsageSnapshot, UsageSource } from '../apps/web-antd/src/views/intelligence/source-usage';
 
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+
 import { createApp, defineComponent, h, nextTick } from 'vue';
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -12,8 +15,9 @@ vi.mock('../apps/web-antd/src/views/intelligence/session', () => ({
 }));
 vi.mock('../packages/icons/src/index', () => ({ createIconifyIcon: () => () => null }));
 vi.mock('../packages/effects/plugins/src/echarts/index', () => ({ EchartsUI: () => null, useEcharts: () => ({ renderEcharts: vi.fn() }) }));
-// Native controls keep quota inputs and submission observable without popup/layout machinery.
-vi.mock('../apps/web-antd/node_modules/ant-design-vue/es/index.js', () => {
+// The app resolves ant-design-vue to its lib build. A bare mock from this test
+// file does not attach to that id, so the real Modal teleports outside the mount node.
+function antDesignVueMock() {
   const box = defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) });
   return {
     Alert: box, Checkbox: box, Empty: box, Pagination: box,
@@ -32,9 +36,11 @@ vi.mock('../apps/web-antd/node_modules/ant-design-vue/es/index.js', () => {
     Modal: defineComponent({ props: { open: Boolean }, setup: (props, { slots }) => () => props.open ? h('div', { role: 'dialog' }, slots.default?.()) : null }),
     message: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
   };
-});
-import SemrushSettings from '../apps/web-antd/src/views/intelligence/components/SemrushSettings.vue';
-import Dashboard from '../apps/web-antd/src/views/intelligence/components/SourceUsageDashboard.vue';
+}
+const appRequire = createRequire(resolve('apps/web-antd/package.json'));
+vi.doMock(appRequire.resolve('ant-design-vue').replaceAll('\\', '/'), antDesignVueMock);
+const { default: SemrushSettings } = await import('../apps/web-antd/src/views/intelligence/components/SemrushSettings.vue');
+const { default: Dashboard } = await import('../apps/web-antd/src/views/intelligence/components/SourceUsageDashboard.vue');
 
 let app: ReturnType<typeof createApp>;
 let snapshot: SourceUsageSnapshot;

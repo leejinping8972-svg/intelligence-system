@@ -67,6 +67,13 @@ try {
   assert.ok(Object.values((await readProduct(a.id)).dataCompletion).every(x => x.status === 'queued'));
   const calls = [];
   const collect = async (_j,_step,r) => {
+    if (r.sources?.[0] === 'field_analysis')
+      return { patch: {}, analysis: { status: 'analyzed', fingerprint: r.sample.fingerprint } };
+    if (r.op === 'seller_identity' || r.op === 'seller_detail') {
+      const market = r.product?.market || 'US';
+      return { patch: { sellerName: 'QA seller', sellerId: 'A1QAEXAMPLE1', sellerDetails: { status: 'available', sellerName: 'QA seller', sellerId: 'A1QAEXAMPLE1', market, businessName: 'QA', businessAddress: ['Line 1'], collectedAt: new Date().toISOString() } } };
+    }
+    if (r.sources?.[0] === 'product_intake_source') return {};
     calls.push(r);
     if (r.op === 'detail') return { product: {...r.product, brand: 'Synthetic QA'} };
     if (r.op === 'content') return { patch: { ingredient: 'Synthetic QA fiber', imageUrl: 'https://example.com/qa.jpg' } };
@@ -106,7 +113,7 @@ try {
   await upsertProduct(website);
   const unsupported=await submitPlatformProductEnrichment({requestId:randomUUID(),productIds:[website.id]});
   assert.equal(unsupported.input.initialWork.length,0);
-  assert.equal((await readProduct(website.id)).dataCompletion.trend.status,'unsupported');
+  assert.equal((await readProduct(website.id)).dataCompletion.public_detail.status,'unsupported');
   await runPlatformProducts(unsupported,{collect});
   assert.equal(calls.length,10,'unsupported source never queries a same-name ASIN');
   await pool.query('DELETE FROM workspace_documents WHERE name=$1',[`business:products:${c.id}`]);

@@ -119,6 +119,30 @@ try {
   const calls = [];
   const collect = async (_job, step, r) => {
     calls.push(step);
+    if (r.sources?.[0] === 'field_analysis')
+      return {
+        patch: {},
+        analysis: { status: 'analyzed', fingerprint: r.sample.fingerprint },
+      };
+    if (r.op === 'seller_identity' || r.op === 'seller_detail') {
+      const market = r.product?.market || 'US';
+      return {
+        patch: {
+          sellerName: 'QA seller',
+          sellerId: 'A1QAEXAMPLE1',
+          sellerDetails: {
+            status: 'available',
+            sellerName: 'QA seller',
+            sellerId: 'A1QAEXAMPLE1',
+            market,
+            businessName: 'QA',
+            businessAddress: ['Line 1'],
+            collectedAt: at,
+          },
+        },
+      };
+    }
+    if (r.sources?.[0] === 'product_intake_source') return {};
     if (r.op === 'search') return { products: [amazon] };
     if (r.op === 'domains')
       return { domains: ['shop.example.com'], apiUnits: 20 };
@@ -206,7 +230,8 @@ try {
   const refreshed = await readProduct(amazon.id);
   assert.equal(refreshed.favorite, true);
   assert.equal(refreshed.reviewed, true);
-  assert.equal(refreshed.ingredient, 'Creatine');
+  // A completed field analysis treats the source placeholder as the current formula.
+  assert.equal(refreshed.ingredient, '平台未返回可核验配方');
   assert.equal(refreshed.decisionData.series[0].points.length, 1);
   assert.deepEqual(
     protectPlatformClientEdit(refreshed, { ...amazon, favorite: false })
@@ -224,7 +249,11 @@ try {
   const before = calls.length;
   await pool.query(
     "INSERT INTO research_requests(job_id,step,status,response) VALUES($1,$2,'done',$3)",
-    [cancelled.id, 'qa:done', { products: [amazon] }],
+    [
+      cancelled.id,
+      'qa:done',
+      { products: [{ ...amazon, titleZh: '肌酸软糖' }] },
+    ],
   );
   assert.equal(
     (await journalCollect(cancelled, 'qa:done', {})).products[0].id,

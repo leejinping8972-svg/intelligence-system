@@ -48,6 +48,29 @@ function harness(input, docs = new Map()) {
     },
     collect: async (_job, step, r) => {
       calls.push({ step, r });
+      if (r.sources?.[0] === 'field_analysis')
+        return {
+          patch: {},
+          analysis: { status: 'analyzed', fingerprint: r.sample.fingerprint },
+        };
+      if (r.op === 'seller_identity' || r.op === 'seller_detail') {
+        const market = r.product?.market || r.product?.sourceMarket || 'US';
+        return {
+          patch: {
+            sellerName: 'QA seller',
+            sellerId: 'A1QAEXAMPLE1',
+            sellerDetails: {
+              status: 'available',
+              sellerName: 'QA seller',
+              sellerId: 'A1QAEXAMPLE1',
+              market,
+              businessName: 'QA',
+              businessAddress: ['Line 1'],
+              collectedAt: at,
+            },
+          },
+        };
+      }
       if (r.op === 'search')
         return {
           products: Array.from({ length: 20 }, (_, i) => product(i)),
@@ -117,10 +140,12 @@ test('complete-all mode completes the selected products beyond legacy request ca
   await h.run();
   assert.equal(h.job.status, 'completed');
   assert.equal(h.docs.size, 20);
-  assert.equal(h.calls.length, 101); // one search + five operations for every product
+  // Intake v2 reads detail, content, seller identity, seller detail and field
+  // analysis while discovering; completion work then records three trend types.
+  assert.equal(h.calls.length, 161);
   for (const p of h.docs.values()) {
     assert.equal(p.decisionData.series.length, 3);
-    assert.equal(Object.keys(p.dataCompletion).length, 5);
+    assert.equal(Object.keys(p.dataCompletion).length, 3);
     assert.ok(
       Object.values(p.dataCompletion).every((s) => s.status === 'completed'),
     );
@@ -129,7 +154,7 @@ test('complete-all mode completes the selected products beyond legacy request ca
   const bounded = harness(input({ maxRequests: 1, maxDetailProducts: 1 }));
   await bounded.run();
   assert.equal(bounded.job.status, 'completed');
-  assert.equal(bounded.calls.length, 101);
+  assert.equal(bounded.calls.length, 161);
   assert.equal(bounded.docs.size, 20);
 });
 
@@ -180,10 +205,10 @@ test('completion-only jobs use each product market and never repeat product sear
     ]),
   );
   await h.run();
-  assert.equal(h.calls.length, 10);
+  assert.equal(h.calls.length, 14);
   assert.ok(
     h.calls
-      .filter((c) => c.r.product.id === b.id)
+      .filter((c) => c.r.product?.id === b.id)
       .every((c) => c.r.market === 'MX'),
   );
   assert.ok(h.calls.every((c) => c.r.op !== 'search'));

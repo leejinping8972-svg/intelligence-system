@@ -169,13 +169,13 @@ export async function verifyQueueClarity(c) {
   );
   const ordering = [];
   const now = Date.now();
-  for (const [name, time, budget] of [
+  for (const [name, time, pages] of [
     ['z-first', now - 2, 18],
     ['a-last', now - 1, 19],
   ])
     await io.db.write('keyword-trends:inbox:' + name, {
-      words: [],
-      plan: { sources: [], maxRequests: budget, maxPages: 2 },
+      words: [{ id: name, term: name, market: 'US' }],
+      plan: { sources: ['tiktok'], maxPages: pages },
       now,
       submittedAt: time,
       trigger: 'manual',
@@ -192,7 +192,7 @@ export async function verifyQueueClarity(c) {
   };
   await drainTrendInbox(c, wrapped);
   assert.deepEqual(
-    ordering.map((r) => r.maxRequests),
+    ordering.map((r) => r.work.at(-1).maxPages),
     [18, 19],
   );
   assert.equal((await io.db.list('keyword-trends:inbox:')).length, 0);

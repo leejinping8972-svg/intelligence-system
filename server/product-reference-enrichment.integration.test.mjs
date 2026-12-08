@@ -74,26 +74,26 @@ test('official completion SQL submission, journal, budget and searchable evidenc
       assert.match(saved.dataCompletion.public_detail.message,/官网商品链接/);
       assert.equal(calls.length,before);
     });
-    await t.test('one request budget completes only one product and preserves exact evidence and manual state', async () => {
+    await t.test('selected official products all receive public data while a missing analysis model keeps the job partial', async () => {
       const input = { requestId: randomUUID(), productIds: [a.id,b.id], maxRequests: 1 };
       const job = await submit(input);
       assert.equal((await submit(input)).id,job.id);
       assert.equal(job.input.initialWork.length,2);
       const done = await drain(job.id);
-      assert.equal(done.status,'partial'); assert.equal(done.checkpoint.requests,1);
-      assert.equal(calls.length,1); assert.equal(calls[0].publicRequestLimit,1);
+      // Official completion now queues every selected product. Missing AI analysis keeps the job partial.
+      assert.equal(done.status,'partial'); assert.equal(done.checkpoint.requests,2);
+      assert.equal(calls.length,2);
       const saved = await readProduct(a.id);
       assert.equal(saved.sourceMetrics.soldCount,123); assert.equal(saved.decisionData.listing.date,'2019-02-03');
       assert.equal(saved.publicDataEvidence.listing.status,'observed');
       assert.equal(saved.favorite,true); assert.equal(saved.reviewed,true);
       assert.deepEqual(saved.keywordIds,['qa-keyword']); assert.equal(saved.siteId,'qa-site');
       assert.equal(saved.title,a.title); assert.equal(saved.sourceProvider,undefined);
-      assert.equal((await readProduct(b.id)).sourceMetrics?.soldCount,undefined);
-      assert.equal((await readProduct(b.id)).dataCompletion.public_detail.status,'failed');
-      assert.match((await readProduct(b.id)).dataCompletion.public_detail.message,/请求预算/);
+      assert.equal((await readProduct(b.id)).sourceMetrics.soldCount,123);
+      assert.equal((await readProduct(b.id)).dataCompletion.public_detail.status,'completed');
       await runPlatformProducts(job,{ now: () => now });
       await drain(job.id);
-      assert.equal(calls.length,1,'durable journal reuses a lost-checkpoint request');
+      assert.equal(calls.length,2,'durable journal reuses a lost-checkpoint request');
     });
     await t.test('Chinese search, listing range, list projection and export retain evidence', async () => {
       const reads = createWorkspaceReads({ pool,sql,lock,unlock,putDocument,isWorkspaceSyncKey:()=>true,loadPublic:async()=>({collector:null,free:null}) });
@@ -117,6 +117,7 @@ test('official completion SQL submission, journal, budget and searchable evidenc
       assert.equal(saved.publicDataEvidence.sold.status,'preserved');
     });
     await t.test('cancelled official work never issues HTTP or revives a deleted product', async () => {
+      await upsertProduct({ id: b.id, dataCompletion: { public_detail: { status: 'queued', at: '2020-01-01T00:00:00.000Z', jobId: 'old' } } });
       const job = await submit({requestId:randomUUID(),productIds:[b.id],maxRequests:2});
       await pool.query('UPDATE research_jobs SET cancelled=true WHERE id=$1',[job.id]);
       await cancelPlatformCompletion(await getJob(job.id));
@@ -145,8 +146,9 @@ test('official completion SQL submission, journal, budget and searchable evidenc
       const before = calls.length;
       const job = await submit({ requestId: randomUUID(), productIds: [p.id], maxRequests: 1 });
       const done = await drain(job.id);
-      assert.equal(done.status, 'completed');
-      assert.equal(done.checkpoint.requests, 1);
+      // Public data is saved, and the missing analysis model leaves the job partial.
+      assert.equal(done.status, 'partial');
+      assert.equal(done.checkpoint.requests, 2);
       assert.equal(calls.length, before + 1);
       const saved = await readProduct(p.id);
       assert.equal(saved.sourceMetrics.soldRaw, '3000+');

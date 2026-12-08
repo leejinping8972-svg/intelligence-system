@@ -414,6 +414,8 @@ test('country orchestration queues one real child, polls it, freezes observation
           .map(([name, value]) => ({ name, value: structuredClone(value) })),
       };
     }
+    if (/INSERT INTO research_keywords/.test(statement)) return { rows: [] };
+    if (/UPDATE research_keywords/.test(statement)) return { rows: [] };
     if (/INSERT INTO research_jobs/.test(statement)) {
       jobs.set(params[0], {
         id: params[0],

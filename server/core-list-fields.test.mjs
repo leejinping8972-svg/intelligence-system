@@ -259,7 +259,7 @@ test('free FX source reserves one daily request before network; no retries after
       { action: 'server_core_rates_refresh', maxRequests: 10 },
       io,
     ),
-    /1次/,
+    /今日已尝试更新；请求结果未知或失败，未自动重试/,
   );
   assert.equal(calls, 1);
 });

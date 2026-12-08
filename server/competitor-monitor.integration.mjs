@@ -203,6 +203,7 @@ c.query = async (text, params) => {
     throw new Error('synthetic write failure');
   return originalQuery(text, params);
 };
+const rollbackAt = '2026-09-22T01:00:00.000Z';
 await assert.rejects(
   () =>
     persistObservation(
@@ -211,14 +212,14 @@ await assert.rejects(
       'ads',
       { id: 'rollback-ad' },
       { ...event, id: 'rollback-event' },
-      'rollback-time',
+      rollbackAt,
     ),
   /synthetic/,
 );
 c.query = originalQuery;
 assert.equal(await db.read('business:ads:rollback-ad'), undefined);
 assert.equal(
-  await db.read('competitor:event:rollback-time:rollback-event'),
+  await db.read(`competitor:event:${rollbackAt}:rollback-event`),
   undefined,
 );
 
@@ -249,6 +250,7 @@ await competitorAction(
   admin,
 );
 await competitorTick(c, {
+  translate: async (_kind, records) => records,
   fetchHotwordSeed: async (_config, seed, request) =>
     request(seed, async () => ({
       rows: [
@@ -449,7 +451,7 @@ const switchedAdvertiser = await db.read(
   `competitor:target:${advertiserTarget.id}`,
 );
 assert.equal(switchedAdvertiser.hour, 15);
-assert.equal(switchedAdvertiser.maxRequests, 6);
+assert.equal(switchedAdvertiser.maxPages, 10);
 assert.equal(switchedAdvertiser.enabled, true);
 await assert.rejects(
   () =>
@@ -566,7 +568,7 @@ let paidCalls = 0;
 let publicCalls = 0;
 await competitorTick(c, {
   scanSite: async (_site, request, limit) => {
-    assert.equal(limit, 8);
+    assert.equal(limit, 10);
     await request('public-xml', async () => {
       publicCalls++;
       return { html: '<urlset/>' };
@@ -631,7 +633,7 @@ await assert.rejects(
       { action: 'server_competitor_retry_site', id: recoveryTarget.id },
       admin,
     ),
-  /预算/,
+  /冷却/,
 );
 // Enabled targets recover automatically and write a shared host cooldown on 429.
 await db.write(`competitor:target:${recoveryTarget.id}`, {
@@ -646,7 +648,7 @@ await db.write(recoveryProgressName, {
 });
 await competitorTick(c, {
   scanSite: async (_site, request, limit) => {
-    assert.equal(limit, 8);
+    assert.equal(limit, 10);
     await request('public-auto', async () => {
       publicCalls++;
       return {};
@@ -683,7 +685,7 @@ assert.deepEqual(await db.read(recoveryRunName), autoRecovered);
 assert.equal(publicCalls, 2);
 assert.equal(paidCalls, 0);
 console.log(
-  'Public recovery integration passed: same-day automatic/manual recovery, cumulative budget, shared host cooldown, admin scope, one-shot paused targets, zero advertisement/Semrush calls.',
+  'Public recovery integration passed: same-day automatic/manual recovery, cooldown over request count, shared host cooldown, admin scope, one-shot paused targets, zero advertisement/Semrush calls.',
 );
 await (
   await import('./consumer-reports.integration.mjs')
