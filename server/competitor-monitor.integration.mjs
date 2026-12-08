@@ -451,7 +451,7 @@ const switchedAdvertiser = await db.read(
   `competitor:target:${advertiserTarget.id}`,
 );
 assert.equal(switchedAdvertiser.hour, 15);
-assert.equal(switchedAdvertiser.maxRequests, 6);
+assert.equal(switchedAdvertiser.maxPages, 10);
 assert.equal(switchedAdvertiser.enabled, true);
 await assert.rejects(
   () =>
