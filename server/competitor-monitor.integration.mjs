@@ -568,7 +568,7 @@ let paidCalls = 0;
 let publicCalls = 0;
 await competitorTick(c, {
   scanSite: async (_site, request, limit) => {
-    assert.equal(limit, 8);
+    assert.equal(limit, 10);
     await request('public-xml', async () => {
       publicCalls++;
       return { html: '<urlset/>' };
@@ -648,7 +648,7 @@ await db.write(recoveryProgressName, {
 });
 await competitorTick(c, {
   scanSite: async (_site, request, limit) => {
-    assert.equal(limit, 8);
+    assert.equal(limit, 10);
     await request('public-auto', async () => {
       publicCalls++;
       return {};
