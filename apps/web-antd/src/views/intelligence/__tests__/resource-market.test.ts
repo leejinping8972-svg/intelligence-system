@@ -16,7 +16,24 @@ import { contentInMarket } from '../public-content';
 
 // Keep the actual shared state and router. A native select only replaces AntD's
 // popup rendering so these tests exercise the user's market/navigation action.
-vi.mock('ant-design-vue', () => ({
+vi.mock('ant-design-vue', () => {
+  const passthrough = defineComponent({
+    setup(_, { slots }) {
+      return () => h('div', slots.default?.());
+    },
+  });
+  return {
+  Alert: passthrough,
+  Checkbox: Object.assign(passthrough, { Group: passthrough }),
+  Form: Object.assign(passthrough, { Item: passthrough }),
+  Input: Object.assign(passthrough, { TextArea: passthrough }),
+  InputNumber: passthrough,
+  Modal: defineComponent({
+    props: { open: Boolean },
+    setup(props, { slots }) {
+      return () => (props.open ? h('div', { role: 'dialog' }, slots.default?.()) : null);
+    },
+  }),
   Select: defineComponent({
     props: {
       value: { type: String, default: '' },
@@ -31,7 +48,9 @@ vi.mock('ant-design-vue', () => ({
         h('option', { value: option.value }, option.label)));
     },
   }),
-}));
+  message: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
+  };
+});
 vi.mock('../cloud-workspace', () => ({
   cloudWorkspace: { error: '' },
   setWorkspaceReadMode: vi.fn(),
