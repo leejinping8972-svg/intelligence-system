@@ -87,10 +87,10 @@ function setupAccessGuard(router: Router) {
         realName: session.user.displayName,
         avatar: `${import.meta.env.BASE_URL}hci-logo.svg`,
         roles: [session.user.role === 'admin' ? 'super' : 'researcher'],
-        homePath: '/overview',
+        homePath: '/opportunities',
       });
       if (to.path.startsWith('/auth'))
-        return { path: '/overview', replace: true };
+        return { path: '/opportunities', replace: true };
     } else if (import.meta.env.VITE_HCI_DEMO === 'true') {
       accessStore.setAccessToken('hci-local-demo');
       userStore.setUserInfo({

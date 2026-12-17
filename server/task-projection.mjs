@@ -4,6 +4,7 @@ const kinds = new Set([
   'collection_batch_merge',
   'discovery_monitor',
   'product_keywords',
+  'selection_probe',
   'product_watch',
   'source_fields',
   'ad_analysis',

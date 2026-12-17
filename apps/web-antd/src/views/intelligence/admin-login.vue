@@ -10,7 +10,7 @@ const initialError =
   route.query.sso === 'failed'
     ? '单点登录未完成，请使用账号密码登录，或联系管理员检查账号绑定。'
     : '';
-const enterWorkspace = () => router.replace('/overview');
+const enterWorkspace = () => router.replace('/opportunities');
 </script>
 
 <template>

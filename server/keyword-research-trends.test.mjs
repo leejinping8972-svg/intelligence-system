@@ -25,6 +25,7 @@ const input = (extra = {}) =>
   });
 const expansionInput = (extra = {}) =>
   validateJob({
+    batch: 'Magnesium',
     seeds: ['magnesium'],
     markets: ['US'],
     sources: ['google_autocomplete', 'semrush'],

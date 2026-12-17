@@ -43,6 +43,11 @@ export function taskOverview(job, task) {
   } else if (healthDiscovery) {
     ({ total, processed, succeeded, failed } = healthDiscovery.categories);
     waiting = 0;
+  } else if (input.kind === 'selection_probe') {
+    total = (input.seeds?.length || 0) * (input.sources?.length || 0);
+    processed = cp.index || 0;
+    failed = cp.failures?.length || 0;
+    waiting = 0;
   } else if (input.kind === 'product_watch') {
     total = cp.total || 0; processed = cp.index || 0; succeeded = cp.succeeded || 0; failed = cp.failures?.length || 0; waiting = 0;
   } else if (cp.personaProgress) {

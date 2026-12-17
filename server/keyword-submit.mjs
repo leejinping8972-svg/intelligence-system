@@ -41,7 +41,7 @@ export function researchSignature(input) {
 export async function submitKeywordJob(
   value,
   requestId,
-  { pool, lock, unlock, registerConceptTask, prepareConceptInput },
+  { pool, lock, unlock, registerConceptTask, prepareConceptInput, reuseActive },
 ) {
   const connection = await pool.connect();
   let held = false;
@@ -61,6 +61,15 @@ export async function submitKeywordJob(
     const active = await connection.query(
       "SELECT id,input FROM research_jobs WHERE status IN ('queued','running') AND cancelled=false",
     );
+    const matching = reuseActive && active.rows.find(reuseActive);
+    if (matching) {
+      const result = await connection.query(
+        'SELECT * FROM research_jobs WHERE id=$1',
+        [matching.id],
+      );
+      const same = result.rows[0];
+      if (same) return { job: same, reused: true, filteredKeywords: [] };
+    }
     if (active.rows.length >= 20)
       throw new Error('后台已有20个待完成任务，请稍后提交');
     const id = randomUUID();

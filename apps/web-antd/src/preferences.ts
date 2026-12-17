@@ -22,7 +22,7 @@ export const overridesPreferences = defineOverridesPreferences({
   // overrides
   app: {
     name: platformName,
-    defaultHomePath: '/overview',
+    defaultHomePath: import.meta.env.VITE_HCI_SERVER === 'true' ? '/opportunities' : '/overview',
     defaultAvatar: `${import.meta.env.BASE_URL}hci-logo.svg`,
     enableCheckUpdates: false,
     enablePreferences: false,

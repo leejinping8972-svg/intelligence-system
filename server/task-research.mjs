@@ -84,6 +84,11 @@ export function researchDraft(job) {
   const input = Object.fromEntries(
     fields.filter((k) => value[k] !== undefined).map((k) => [k, value[k]]),
   );
+  if (kind === 'keyword_research' && !value.existingRecords) {
+    // Expansion requires a task name. Older jobs can supply it in the dialog.
+    input.batch = value.batch || value.conceptTask || '';
+    if (value.conceptTask) input.conceptTask = value.conceptTask;
+  }
   if (Array.isArray(input.urls)) input.urls = input.urls.join('\n');
   if (kind === 'platform_products' || kind === 'semrush_sites')
     input.terms = (

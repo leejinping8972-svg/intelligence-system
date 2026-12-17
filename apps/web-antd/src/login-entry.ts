@@ -78,7 +78,7 @@ export function startLoginEntry() {
       ? h(LoginScreen, {
         branding: branding.value,
         enterWorkspace: async () => {
-          const destination = `${base}${import.meta.env.VITE_ROUTER_HISTORY === 'hash' ? '#/' : ''}overview`;
+          const destination = `${base}${import.meta.env.VITE_ROUTER_HISTORY === 'hash' ? '#/' : ''}opportunities`;
           history.replaceState(history.state, '', destination);
           await enterWorkspace();
         },

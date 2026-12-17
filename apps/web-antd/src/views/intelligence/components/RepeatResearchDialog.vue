@@ -209,6 +209,19 @@ async function submit() {
         :disabled="busy"
         @change="requestId = ''"
       >
+        <Form.Item
+          v-if="draft.kind === 'keyword_research' && form.batch !== undefined"
+          label="概念任务名称"
+          required
+        >
+          <Input
+            v-model:value="form.batch"
+            :maxlength="100"
+            :readonly="!!form.conceptTask"
+            placeholder="填写本次关键词研究的概念名称"
+          />
+          <small>沿用原名称会把研究结果关联至同一概念。</small>
+        </Form.Item>
         <Form.Item v-for="[key, label] in textFields" :key="key" :label="label">
           <Input.TextArea
             v-model:value="form[key!]"

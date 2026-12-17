@@ -103,7 +103,7 @@ test('mixed snapshots preserve valid keyword progress and use the same summaries
   assert.ok(snapshot.tasks[0].progress);
   assert.deepEqual(
     snapshot.tasks.filter((t) => t.cloudJobId === 'bulk'),
-    jobTasks(jobs[1]).map((t) => ({ ...t, steps: t.steps.slice(-1) })),
+    jobTasks(jobs[1]).map((t) => ({ ...t, canContinue: false, steps: t.steps.slice(-1) })),
   );
   assert.equal(snapshot.tasks.at(-1).status, 'unavailable');
 });

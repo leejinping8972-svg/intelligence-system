@@ -38,7 +38,7 @@ watch(
                 'ads',
                 'advertisers',
                 'ad-reports',
-                'opportunities',
+                'opportunity-statistics',
                 'overview',
                 'products',
                 'radar',

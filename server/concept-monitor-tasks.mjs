@@ -97,13 +97,19 @@ export function createConceptTaskManagement({
   }
 
   // Invoked in the keyword submission transaction: registration and queue acceptance commit together.
-  async function register(input, job, c) {
+  async function register(input, job, c, { createOnly = false } = {}) {
     if (!batchName(input.batch) || input.existingRecords) return;
     const settings = await settingsForUpdate(c);
     // A submission may already have a MySQL repeatable-read snapshot. Locking
     // reads use the current registry, including deletions committed since then.
     const registry = (await read(c, CONCEPT_TASKS, true)) || { tasks: [] };
     const batch = canonicalBatch(input.batch, settings.aliases);
+    if (createOnly) {
+      const existing = await c.query("SELECT payload FROM workspace_statistic_rows WHERE kind='concept-monitor' AND market='ALL' AND variant='all'");
+      if (batch !== input.batch || (registry.tasks || []).some(t => canonicalBatch(t.batch, settings.aliases) === batch) ||
+          existing.rows.some(row => canonicalBatch(row.payload.batch, settings.aliases) === batch))
+        throw new Error('概念名称已使用，请打开原概念或换一个名称');
+    }
     if (input.conceptTask) {
       const saved = await c.query("SELECT payload FROM workspace_statistic_rows WHERE kind='concept-monitor' AND market='ALL' AND variant='all'");
       const selected = canonicalBatch(input.conceptTask, settings.aliases);

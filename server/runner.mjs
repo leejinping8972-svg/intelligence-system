@@ -8,6 +8,7 @@ import { batchMergeTask, createCollectionBatchJobs } from './collection-batch-jo
 import { runProductWatch, tickProductWatch } from './product-watch-store.mjs';
 import { tickDailyDiscovery } from './daily-discovery.mjs';
 import { discoveryKinds, runDiscoveryMonitor, tickDiscoveryMonitors } from './discovery-monitor-store.mjs';
+import { probePlan, runProbe } from './selection-probe.mjs';
 import { runProductKeywords } from './product-keywords-store.mjs';
 import { runSourceFields } from './source-field-store.mjs';
 import { withAnalysisTask } from './source-analysis-stage.mjs';
@@ -53,6 +54,29 @@ export function jobTasks(job) {
   );
 }
 function projectKnownJob(job) {
+  if (job.input.kind === 'selection_probe') {
+    const plan = probePlan(job.input);
+    const cp = job.checkpoint || {};
+    const done = cp.index || 0;
+    const stage = job.input.operation === 'expand' ? '候选词拓展' : '搜索量与月度趋势';
+    return [
+      {
+        id: `${job.id}:${job.input.market}`,
+        cloudJobId: job.id,
+        market: job.input.market,
+        mode: 'live',
+        stage: 'keywords',
+        title: `云端 · 快速验证 · ${stage}`,
+        status: job.cancelled ? 'cancelled' : job.status,
+        created: cp.submittedAt || new Date(job.created_at).toISOString(),
+        steps: [
+          `已处理 ${done}/${plan.length}，获得 ${cp.records?.length || 0} 个词。仅为临时验证，未自动建概念`,
+          ...(cp.logs || []),
+          ...(cp.failures || []),
+        ],
+      },
+    ];
+  }
   if (job.input.kind === 'collection_batch_merge') return [batchMergeTask(job)];
   if (job.input.kind === 'product_keywords') return [{
     id: `${job.id}:${job.input.market}`, cloudJobId: job.id, market: job.input.market,
@@ -684,6 +708,18 @@ async function runLane(signal, trends = false) {
           if (trends) await runTrendJob(next);
           else if (next.input.kind === 'collection_batch_merge')
             await createCollectionBatchJobs({pool,sql,putDocument,lock,unlock,requireAdmin,saveCheckpoint}).run(next);
+          else if (next.input.kind === 'selection_probe')
+            await runProbe(next, {
+              collect,
+              saveCheckpoint,
+              cancelled: async (id) => {
+                const result = await pool.query(
+                  'SELECT cancelled FROM research_jobs WHERE id=$1',
+                  [id],
+                );
+                return result.rows[0]?.cancelled ?? true;
+              },
+            });
           else if (next.input.kind === 'product_keywords') await runProductKeywords(next);
           else if (next.input.kind === 'product_watch') await runProductWatch(next);
           else if (next.input.kind === 'discovery_monitor') await runDiscoveryMonitor(next, { schedulingMs });

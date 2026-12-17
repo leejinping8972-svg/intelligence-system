@@ -13,6 +13,9 @@ const destinations = {
 function description(input) {
   if (input.manualSalesVerification) return ['商品销量核对', '重新读取目标商品的来源详情，核对预估月销量。', 'products'];
   switch (input.kind) {
+    case 'selection_probe': {
+      return ['快速验证', '先验证关键词需求，确认后才建立概念。', 'keywords'];
+    }
     case 'platform_products':
       return input.resourceCategories
         ? ['平台类目查询', '读取所选平台的类目，确认后续采集范围。', 'products']

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { semrushCacheName as cacheName, freshSemrushCache } from './semrush-keyword-cache.mjs';
 import process from 'node:process';
 
 import { pool, putDocument } from './database.mjs';
@@ -130,8 +130,6 @@ export const rowTerm = (row) =>
     .normalize('NFKC')
     .replaceAll(/\s+/g, ' ')
     .trim();
-const cacheName = (term, market) =>
-  `semrush:metrics:${market}:${createHash('sha256').update(term.toLowerCase()).digest('hex')}`;
 export async function client(fetcher = fetch) {
   const { rows } = await pool.query(
     'SELECT value FROM provider_configs WHERE name=$1',
@@ -189,9 +187,9 @@ export async function collectSemrush(request) {
       'SELECT value FROM provider_configs WHERE name=$1', [name],
     );
     let cached = rows[0]?.value;
-    if (request.nonTrendOnly && (!cached || Date.now() - Date.parse(cached.cachedAt) >= 30 * 86_400_000))
+    if (request.nonTrendOnly && !freshSemrushCache(cached))
       cached = (await pool.query('SELECT value FROM provider_configs WHERE name=$1', [baseName])).rows[0]?.value;
-    if (cached && Date.now() - Date.parse(cached.cachedAt) < 30 * 86_400_000)
+    if (freshSemrushCache(cached))
       return {
         ...cached.result,
         ...(request.nonTrendOnly && cached.result.metrics ? { metrics: Object.fromEntries(Object.entries(cached.result.metrics).filter(([key]) => key !== 'searchTrend')) } : {}),
@@ -214,7 +212,7 @@ export async function collectSemrush(request) {
       ];
       for (const [reportIndex, report] of reports.entries()) {
         const remaining = Math.max(0, Number(request.limit) - items.size);
-        if (!remaining) break;
+        if (!remaining || (request.stopOnUnknownUsage === true && semrushUnknownCharges > 0)) break;
         try {
           const payload = await execute(c, report, {
             database: market.toLowerCase(),

@@ -83,7 +83,7 @@ describe('shared lightweight login form (mock transport, no real accounts)', () 
       ),
     );
     await vi.waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith('/overview'),
+      expect(mocks.replace).toHaveBeenCalledWith('/opportunities'),
     );
   });
   it('accepts an eight-character initial password', async () => {
@@ -123,7 +123,7 @@ describe('shared lightweight login form (mock transport, no real accounts)', () 
     );
     (root.querySelector('button[type="submit"]') as HTMLButtonElement).click();
     await vi.waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith('/overview'),
+      expect(mocks.replace).toHaveBeenCalledWith('/opportunities'),
     );
     expect(mocks.login).toHaveBeenCalledTimes(2);
   });
@@ -135,7 +135,7 @@ describe('shared lightweight login form (mock transport, no real accounts)', () 
     await fill('输入密码', 'QA-test-password-123');
     (root.querySelector('button[type="submit"]') as HTMLButtonElement).click();
     await vi.waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith('/overview'),
+      expect(mocks.replace).toHaveBeenCalledWith('/opportunities'),
     );
     expect(mocks.login).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
@@ -166,7 +166,7 @@ describe('shared lightweight login form (mock transport, no real accounts)', () 
     expect(mocks.login).toHaveBeenCalledTimes(1);
     signedIn();
     await vi.waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith('/overview'),
+      expect(mocks.replace).toHaveBeenCalledWith('/opportunities'),
     );
     for (const placeholder of [
       '仅用于首次创建管理员',

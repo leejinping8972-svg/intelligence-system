@@ -2,6 +2,7 @@ import { collectionRange, productDiscoveryDay, resourceCollectionTime, shanghaiD
 import { createHash, randomUUID } from 'node:crypto';
 
 import {BATCH_SETTINGS, batchRecord} from './collection-batch-domain.mjs';
+import { pendingCondition, pendingSelection } from './selection-links.mjs';
 import {conceptMemberCondition} from './concept-members.mjs';
 import { createConceptMonitor } from './concept-monitor.mjs';
 import {
@@ -888,7 +889,7 @@ export function createWorkspaceReads({
       ...(await status()),
     };
   }
-  function filter(input) {
+  function filter(input, pending) {
     const collection = input.collection;
     if (!collections.has(collection)) throw new Error('列表类型无效');
     const values = [collection],
@@ -908,7 +909,9 @@ export function createWorkspaceReads({
     if (collection === 'keywords' && !input.keywordId) {
       clauses.push(keywordListWinners(sql, input.market && input.market !== 'ALL' ? '$2' : ''));
     }
-    const conceptCondition = conceptMemberCondition(input, collection, bind, sql);
+    const conceptCondition = pending
+      ? pendingCondition(pending, collection, bind)
+      : conceptMemberCondition(input, collection, bind, sql);
     if (conceptCondition) clauses.push(conceptCondition);
     const weeklyCondition = weeklyMemberCondition(input, collection, bind, sql);
     if (weeklyCondition) clauses.push(weeklyCondition);
@@ -1081,7 +1084,8 @@ export function createWorkspaceReads({
     return keywordSummaryCache.get(key);
   }
   async function list(input) {
-    const query = filter(input);
+    const pending = await pendingSelection(pool, input);
+    const query = filter(input, pending);
     const keywordSummary = query.collection === 'keywords'
       ? filter({ collection: 'keywords', market: input.market || 'ALL' })
       : null;
@@ -1163,6 +1167,7 @@ export function createWorkspaceReads({
     } else related = await withRelations(query.collection, records);
     return {
       rows: related,
+      ...(pending ? { pendingConcept: true } : {}),
       total,
       page,
       pageSize,
@@ -1242,7 +1247,7 @@ export function createWorkspaceReads({
     return { facets: result };
   }
   async function selection(input) {
-    const query = filter(input);
+    const query = filter(input, await pendingSelection(pool, input));
     const rows = (
       await pool.query(
         `SELECT id,payload FROM workspace_read_rows r WHERE ${query.where} ORDER BY r.id LIMIT 10001`,

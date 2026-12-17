@@ -124,6 +124,8 @@ export async function collect(job, step, request) {
   // The source response is committed first. A translation failure must never
   // turn a successful paid collection into an unknown request or replay it.
   const result = await collectRaw(job, step, request);
+  // Preview only requests the user-selected keyword sources. No implicit AI translation.
+  if (job.input?.kind === 'selection_probe') return result;
   return translateCollectedResult(result, (kind, records) => translateCollectionRecords(kind, records, undefined, { jobId: job.id, step, optional: true }));
 }
 async function collectRaw(job, step, request) {
