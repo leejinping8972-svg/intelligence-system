@@ -1,86 +1,67 @@
 {
-  "title": "选品工作台：机会发现、概念验证与选品清单",
-  "sourceSha": "91efb62a50d5f1bb4af2d3e5a92b55e4fb47c638",
+  "title": "概念库与监控合并、关键词研究与验证恢复",
+  "sourceSha": "d572a5860ce2da6117535a9f701c974b456a5112",
   "featureShas": [
-    "91efb62a50d5f1bb4af2d3e5a92b55e4fb47c638"
+    "d572a5860ce2da6117535a9f701c974b456a5112"
   ],
   "files": [
-    "apps/web-antd/package.json",
     "apps/web-antd/src/layouts/basic.vue",
-    "apps/web-antd/src/login-entry.ts",
-    "apps/web-antd/src/preferences.ts",
     "apps/web-antd/src/router/guard.ts",
     "apps/web-antd/src/router/routes/modules/intelligence.ts",
-    "apps/web-antd/src/views/intelligence/admin-login.vue",
+    "apps/web-antd/src/views/intelligence/components/ConceptBatchFilter.vue",
+    "apps/web-antd/src/views/intelligence/components/ConceptMonitorDashboard.vue",
     "apps/web-antd/src/views/intelligence/components/PageHeader.vue",
-    "apps/web-antd/src/views/intelligence/components/ProductDrawer.vue",
-    "apps/web-antd/src/views/intelligence/components/RepeatResearchDialog.vue",
-    "apps/web-antd/src/views/intelligence/ingredient-research.vue",
+    "apps/web-antd/src/views/intelligence/core-list-metrics.ts",
+    "apps/web-antd/src/views/intelligence/market-navigation.ts",
     "apps/web-antd/src/views/intelligence/navigation.ts",
     "apps/web-antd/src/views/intelligence/overview.vue",
     "apps/web-antd/src/views/intelligence/research.vue",
-    "apps/web-antd/src/views/intelligence/selection/ConceptEvidence.vue",
+    "apps/web-antd/src/views/intelligence/selection/ConceptBrief.vue",
     "apps/web-antd/src/views/intelligence/selection/Concepts.vue",
-    "apps/web-antd/src/views/intelligence/selection/DecisionDialog.vue",
-    "apps/web-antd/src/views/intelligence/selection/DemandBlock.vue",
     "apps/web-antd/src/views/intelligence/selection/Discovery.vue",
-    "apps/web-antd/src/views/intelligence/selection/LeadPanel.vue",
-    "apps/web-antd/src/views/intelligence/selection/ProductList.vue",
-    "apps/web-antd/src/views/intelligence/selection/ProductThumb.vue",
     "apps/web-antd/src/views/intelligence/selection/SelectionLayout.vue",
-    "apps/web-antd/src/views/intelligence/selection/Shortlist.vue",
-    "apps/web-antd/src/views/intelligence/selection/TrendChart.vue",
     "apps/web-antd/src/views/intelligence/selection/ValidationDialog.vue",
     "apps/web-antd/src/views/intelligence/selection/client.ts",
-    "apps/web-antd/src/views/intelligence/selection/demand.ts",
     "apps/web-antd/src/views/intelligence/selection/leads.ts",
+    "apps/web-antd/src/views/intelligence/selection/library.css",
     "apps/web-antd/src/views/intelligence/selection/selection.css",
+    "apps/web-antd/src/views/intelligence/selection/useConceptDemand.ts",
     "apps/web-antd/src/views/intelligence/selection/useValidation.ts",
-    "server/concept-monitor-tasks.mjs",
-    "server/index.mjs",
-    "server/keyword-research-trends.test.mjs",
-    "server/keyword-store.mjs",
-    "server/keyword-submit.mjs",
-    "server/runner.mjs",
-    "server/selection-board.mjs",
+    "apps/web-antd/src/views/intelligence/statistics-queries.ts",
+    "server/concept-monitor.mjs",
+    "server/keyword-expand-progress.test.mjs",
+    "server/keyword-expansion-split.test.mjs",
+    "server/keyword-views.mjs",
     "server/selection-catalog.mjs",
+    "server/selection-history.mjs",
     "server/selection-links.mjs",
     "server/selection-probe.mjs",
     "server/selection-probe.test.mjs",
     "server/selection-store.mjs",
-    "server/semrush-keyword-cache.mjs",
-    "server/semrush-keyword-trends.test.mjs",
-    "server/semrush-reports.mjs",
-    "server/store.mjs",
-    "server/task-context.mjs",
-    "server/task-overview.mjs",
-    "server/task-projection.mjs",
-    "server/task-projection.test.mjs",
-    "server/task-queue-clarity.test.mjs",
-    "server/task-research.mjs",
     "server/workspace-reads.mjs",
-    "tests/admin-login.test.ts",
-    "tests/selection.test.ts"
+    "tests/selection.test.ts",
+    "tests/workspace-navigation.test.ts"
   ],
   "sourceOnlyFiles": [
-    "docs/selection-discovery.md",
-    "pnpm-lock.yaml"
+    "docs/selection-discovery.md"
   ],
   "sourceDigestNote": "Full frozen Git archive retains tracked public Vite environment configuration and source-only records; release sourceDigest excludes .env paths by create-release contract. No private environment or credentials are packaged from the developer workspace.",
   "changes": [
-    "新品池与成分研究发现线索，按需查词",
-    "概念多关键词搜索量趋势、来源与覆盖范围",
-    "选品清单、利润试算与判断记录"
+    "概念库合并需求与监控，可按今日、本周、全部关联查看明细",
+    "新版顶栏直接打开关键词研究和情报总览，保留历史数据与筛选",
+    "查量中断保留已选词，可确认待验证词建立概念，不自动重试收费请求"
   ],
   "verification": {
     "status": "skipped-by-user",
     "ci": "not-awaited",
     "note": "发布重复测试、类型检查、lint、回归、界面验收、验证构建和CI等待按用户策略跳过；正式前端及API镜像各生成一次",
     "development": {
-      "commit": "91efb62a50d5f1bb4af2d3e5a92b55e4fb47c638",
-      "node": 167,
-      "vitest": 21,
+      "commit": "d572a5860ce2da6117535a9f701c974b456a5112",
       "typecheck": true,
+      "browser": "isolated synthetic Edge",
+      "vitest": 322,
+      "lint": "Stylelint passed, ESLint 35 and Oxlint 119 on unchanged lines",
+      "node": 218,
       "isolatedBuild": true
     }
   },
@@ -100,11 +81,11 @@
     "note": "Exact historical unknown identities are retained; new, missing or changed unknown identities block cutover"
   },
   "limitations": [
-    "趋势覆盖取决于市场已有关键词和历史搜索量，未触发付费采集。"
+    "外部查量中断时可保存待验证词，不自动重放。未进行正式付费采集。"
   ],
   "paidCallsManuallyTriggeredForRelease": 0,
   "operator": "Codex",
-  "id": "20261218020813-7b4f7244",
-  "builtAt": "2026-12-18T02:08:13.480Z",
-  "sourceDigest": "7b4f7244a02b6e433255419825e2d0145389acfa706efede68586237ade8361d"
+  "id": "20261218100323-6d1f636a",
+  "builtAt": "2026-12-18T10:03:23.904Z",
+  "sourceDigest": "6d1f636a2f4c1cc973d2a9c56cedb7b5c07b1d4f5241fa3fb1762dd3d82e8e1e"
 }
