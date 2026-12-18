@@ -13,6 +13,7 @@ export interface Lead {
   seeds: string[];
   scope: string;
   name: string;
+  keywordId?: string;
   product?: Product;
   finding?: IngredientFinding;
 }
@@ -102,7 +103,7 @@ export function fromProduct(p: Product): Lead {
   const form =
     formFor(title) || formFor(p.form || '') || formFor(p.formZh || '');
   const prefix = form?.[0].exec(unbranded);
-  const beforeForm = prefix
+  const fragment = prefix
     ? clean(unbranded.slice(0, prefix.index))
         .split(/[,|：;·]/)
         .at(-1)
@@ -111,6 +112,10 @@ export function fromProduct(p: Product): Lead {
         .slice(-4)
         .join(' ') || ''
     : '';
+  // A pack size such as “180 Softgels” is not a demand signal.
+  const beforeForm = fragment
+    .replace(/(?:^|\s)\d+(?:[.,]\d+)?\s*$/u, '')
+    .trim();
   const head =
     ingredients.find(
       (t) => latin(t) && title.toLowerCase().includes(t.toLowerCase()),
@@ -127,10 +132,16 @@ export function fromProduct(p: Product): Lead {
   // If a specific ingredient and form are visible, don't spend queries on
   // generic ingredients or the long listing title by default.
   const specific = unique([direct, phrase]);
+  const ingredient = root.replace(/\s+(?:complex|blend|formula)$/i, '');
+  const baseTerm =
+    ingredient && ingredient !== root && inScope(title, ingredient)
+      ? ingredient
+      : '';
   const seeds = (
     specific.length > 0
       ? unique([
           ...specific,
+          baseTerm,
           ...linked.filter((t) => inScope(t, specific[0] || '')),
         ])
       : unique([...linked, sourceName, ...ingredients, ...(p.queryTerms || [])])

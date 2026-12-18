@@ -15,6 +15,7 @@ export interface StatisticsSnapshot {
   weekStart?: string;
   weekEnd?: string;
   indexing?: boolean;
+  historical?: boolean;
   generatedAt: string;
   revision: string;
   summary?: ReturnType<typeof radarStatistics>;

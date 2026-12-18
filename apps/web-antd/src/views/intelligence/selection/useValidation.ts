@@ -4,6 +4,7 @@ import type { Lead } from './leads';
 
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 
+import { cloudWorkspace } from '../cloud-workspace';
 import { errorText, finished, request, scopeId } from './client';
 import { demandIndex, keywordIdentity, mergeWords } from './demand';
 import { inScope, sourceKey } from './leads';
@@ -118,8 +119,11 @@ export function useValidation(lead: Lead) {
     all.value.filter((w) => checked(w.key, w.term)),
   );
   const demand = computed(() => demandIndex(included.value, market));
-  const eligible = computed(() =>
-    included.value.filter((w) => available.value.has(w.key)),
+  const manual = computed(() =>
+    included.value.filter((w) => !available.value.has(w.key)),
+  );
+  const stopped = computed(() =>
+    jobs.value.findLast((j) => j.unknown || j.blocked || j.status === 'failed'),
   );
   const toMeasure = computed(() =>
     demand.value.rows.filter((w) => refresh.value || !!w.reason),
@@ -168,6 +172,7 @@ export function useValidation(lead: Lead) {
     const seq = ++lookupSeq;
     lookupError.value = validateSeeds();
     if (lookupError.value) {
+      lookupKey.value = '';
       lookupBusy.value = false;
       return;
     }
@@ -180,7 +185,9 @@ export function useValidation(lead: Lead) {
         market,
         {
           terms: terms.value,
-          keywordIds: (lead.product?.keywordIds || []).slice(0, 64),
+          keywordIds: lead.keywordId
+            ? [lead.keywordId]
+            : (lead.product?.keywordIds || []).slice(0, 64),
         },
         signal.signal,
       );
@@ -248,6 +255,11 @@ export function useValidation(lead: Lead) {
       return '请先匹配当前搜索词，避免重复查询';
     if (draft.value.jobIds.length >= 12)
       return '本次验证已达到 12 个任务，请保存结果或重新验证';
+    if (
+      stopped.value &&
+      (operation === 'measure' || draft.value.sources.includes('semrush'))
+    )
+      return '上次请求异常，请先核对任务记录。可保留已选词建立概念。';
     if (operation === 'measure') {
       if (!semrush.value) return '请先配置 Semrush 并匹配词库';
       if (toMeasure.value.length === 0)
@@ -298,17 +310,20 @@ export function useValidation(lead: Lead) {
   async function promote(associate: boolean) {
     if (
       locked.value ||
-      eligible.value.length === 0 ||
-      eligible.value.length > 32
+      lookupBusy.value ||
+      lookupKey.value !== signature.value ||
+      included.value.length === 0 ||
+      included.value.length > 32
     )
       return;
     message.value = '';
     busy.value = true;
     const args = {
       batch: draft.value.batch.trim(),
-      terms: eligible.value.map((w) => w.term),
+      terms: included.value.map((w) => w.term),
+      manualTerms: manual.value.map((w) => w.term),
       jobs: draft.value.jobIds,
-      keywordIds: eligible.value.flatMap((w) => (w.id ? [w.id] : [])),
+      keywordIds: included.value.flatMap((w) => (w.id ? [w.id] : [])),
       origin: lead.source,
       productId: associate ? lead.product?.id : undefined,
     };
@@ -322,6 +337,7 @@ export function useValidation(lead: Lead) {
       } catch {
         /* storage is optional */
       }
+      cloudWorkspace.taskRevision = `selection:${Date.now()}`;
       disposed = true;
       return data.batch;
     } catch (error) {
@@ -332,6 +348,7 @@ export function useValidation(lead: Lead) {
   }
   function reset() {
     if (active.value || busy.value) return;
+    refresh.value = false;
     draft.value.jobIds = [];
     draft.value.outstanding = undefined;
     draft.value.choices = {};
@@ -374,7 +391,8 @@ export function useValidation(lead: Lead) {
     jobs,
     active,
     included,
-    eligible,
+    manual,
+    stopped,
     all,
     matched: matches,
     checked,

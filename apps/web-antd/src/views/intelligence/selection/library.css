@@ -1,0 +1,260 @@
+/* The library shares the workbench header and market, with dense data tables. */
+.sel-app .sel-library {
+  --hci-accent: var(--brand);
+  --hci-muted: var(--muted);
+  --hci-border: var(--line);
+  --hci-ink: var(--ink);
+  --hci-paper: var(--paper);
+  --hci-subtle: var(--shade);
+  --hci-green-soft: var(--tint);
+}
+
+.sel-library .hci-page {
+  padding: 0;
+  font-size: 14px;
+}
+
+.sel-library .hci-page .hci-page-head {
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 18px;
+}
+
+.sel-library .hci-page .hci-page-head h1 {
+  margin: 0;
+  font-size: 26px;
+  letter-spacing: -0.5px;
+}
+
+.sel-library .hci-page h2,
+.sel-library .concept-monitor h2 {
+  font-size: 16px;
+}
+
+.sel-library .workspace-tabs {
+  display: flex;
+  gap: 26px;
+  min-height: 40px;
+  margin: 0 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sel-library .workspace-tabs > a {
+  padding-bottom: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.sel-library .workspace-tabs > .is-active {
+  font-weight: 650;
+  color: var(--brand);
+  border-color: var(--brand);
+}
+
+.sel-library .hci-page .hci-panel,
+.sel-library .concept-monitor,
+.sel-library .hci-page .hci-stat {
+  min-width: 0;
+  padding: 16px;
+  margin-bottom: 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.sel-library .hci-page .hci-stat {
+  margin: 0;
+}
+
+.sel-library .overview-asset-stats {
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.sel-library .hci-stat:hover,
+.sel-metrics > :is(a, button):hover,
+.sel-metrics > .active {
+  background: var(--shade);
+  border-color: var(--brand);
+}
+
+.sel-library .hci-stat-value {
+  color: var(--brand);
+}
+
+.sel-library .hci-stat-label,
+.sel-library .hci-stat-foot,
+.sel-library .hci-subtle {
+  font-size: 12px;
+}
+
+.sel-library .hci-page :is(.ant-btn, .ant-input, .ant-select-selector) {
+  font-size: 13px;
+}
+
+.sel-library .ant-btn-primary:not(:disabled, .ant-btn-dangerous) {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+
+.sel-library .ant-btn-primary:not(:disabled, .ant-btn-dangerous):hover {
+  background: var(--strong);
+}
+
+.sel-library :is(.ant-btn-link, .hci-link, .concept-count):not(:disabled, .ant-btn-dangerous) {
+  color: var(--brand);
+}
+
+.sel-library .ant-table-wrapper .ant-table-thead > tr > th {
+  color: var(--muted);
+  background: var(--shade);
+}
+
+.sel-library .hci-page .ant-table-wrapper .ant-table-tbody > tr > td {
+  padding-block: 11px !important;
+  border-bottom-color: var(--line);
+}
+
+.sel-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.sel-metrics > :is(a, button) {
+  display: grid;
+  grid-template-rows: auto 36px auto;
+  gap: 2px;
+  align-items: center;
+  padding: 14px 18px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  text-align: left;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.sel-metrics b {
+  font-size: 25px;
+  line-height: 1.25;
+  color: var(--brand);
+}
+
+.sel-metrics .sel-metric-label {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  font-size: 18px;
+}
+
+.sel-ui .sel-recovery {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+}
+
+@media (max-width: 960px) {
+  .sel-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .sel-metrics > :is(a, button) {
+    padding: 10px 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .sel-metrics > :is(a, button) {
+    grid-template-rows: auto 28px;
+    font-size: 13px;
+  }
+
+  .sel-metrics b {
+    font-size: 20px;
+  }
+
+  .sel-metrics .sel-metric-label {
+    font-size: 14px;
+  }
+
+  .sel-app .sel-metrics small {
+    display: none;
+  }
+
+  .sel-library .workspace-tabs {
+    gap: 12px;
+  }
+
+  .sel-library .hci-page .hci-panel,
+  .sel-library .concept-monitor {
+    padding: 10px;
+  }
+}
+
+.sel-library .kw-view {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  margin-left: auto;
+  font-size: 13px;
+  background: var(--shade);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.sel-library .kw-view button {
+  padding: 5px 10px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+
+.sel-library .kw-view button[aria-pressed='true'] {
+  font-weight: 600;
+  color: var(--brand);
+  background: var(--paper);
+  box-shadow: 0 1px 4px #102d381c;
+}
+
+.sel-library .monitor-periods {
+  margin: 12px 0;
+}
+
+.sel-library .kw-verify {
+  display: block;
+  padding: 3px 8px;
+  margin-bottom: 4px;
+  font-weight: 600;
+  background: var(--tint);
+  border-radius: 6px;
+}
+
+.sel-library .keyword-compact-table .semrush-preview {
+  color: var(--brand);
+}
+
+.sel-library .kw-mobile {
+  display: grid;
+  gap: 3px;
+  margin-top: 5px;
+}
+
+.sel-library .collection-time-filter .ant-segmented {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+@media (max-width: 760px) {
+  .sel-library .kw-view {
+    margin-left: 0;
+  }
+
+  .sel-library .kw-view button {
+    padding-inline: 7px;
+  }
+}

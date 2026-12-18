@@ -160,6 +160,10 @@ function setupAccessGuard(router: Router) {
     accessStore.setAccessMenus(accessibleMenus);
     accessStore.setAccessRoutes(accessibleRoutes);
     accessStore.setIsAccessChecked(true);
+    // Server links already carry an encoded route. Replacing the home path
+    // loses the selected lead, date and market, and decoding it twice turns
+    // characters in a concept name (such as "&") into query separators.
+    if (serverMode) return { ...router.resolve(to.fullPath), replace: true };
     const redirectPath = (from.query.redirect ??
       (to.path === preferences.app.defaultHomePath
         ? userInfo.homePath || preferences.app.defaultHomePath

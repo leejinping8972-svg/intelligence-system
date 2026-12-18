@@ -7,6 +7,7 @@ import { runJob } from './runner.mjs';
 
 test('expansion job accepts unlimited keywords and strips research social trends', () => {
   const input = validateJob({
+    batch: '关键词研究',
     seeds: ['creatine', 'protein'],
     markets: ['US', 'MX'],
     sources: ['google_autocomplete', 'amazon_autocomplete'],
@@ -27,6 +28,7 @@ test('expansion runJob finishes awaiting_review without trend queue or social di
   const collects = [];
   let socialCalls = 0;
   const input = validateJob({
+    batch: '关键词研究',
     seeds: ['magnesium'],
     markets: ['US'],
     sources: ['google_autocomplete'],

@@ -757,3 +757,245 @@ test('a manual term with no provider match cannot be promoted as a collected key
   assert.equal(job.checkpoint.records.length, 0);
   assert.match(job.checkpoint.failures[0], /未取得同市场/);
 });
+
+test('interrupted measurements can be explicitly saved as imported seeds without invented evidence or further requests', async (t) => {
+  const { act, pool, putDocument, drain, reads } = await workspace(t);
+  const term = 'Urolithin A Complex softgels';
+  const batch = '临时方向';
+  await putDocument('', 'business:products:source', {
+    id: 'source',
+    market: 'US',
+    title: 'Example',
+  });
+  await pool.query(
+    "INSERT INTO provider_configs(name) VALUES('provider:semrush:mcp:v1')",
+  );
+  const job = await act('submit', {
+    ...expansion,
+    operation: 'measure',
+    terms: [term, 'extra'],
+    budgetAcknowledged: true,
+    requestId: randomUUID(),
+  });
+  const submitted = await pool.query(
+    'SELECT * FROM research_jobs WHERE id=$1',
+    [job.id],
+  );
+  const task = submitted.rows[0];
+  let attempts = 0;
+  await runProbe(task, {
+    cancelled: async () => false,
+    collect: async () => {
+      attempts++;
+      throw new Error('timeout: secret-value');
+    },
+    saveCheckpoint: (j, cp, status) =>
+      pool.query(
+        'UPDATE research_jobs SET checkpoint=$2,status=$3 WHERE id=$1',
+        [j.id, cp, status],
+      ),
+  });
+  const result = await act('result', { jobId: job.id });
+  assert.equal(result.unknown, 1);
+  assert.equal(result.blocked, true);
+  assert.match(result.failures[0], /连接超时/);
+  assert.doesNotMatch(JSON.stringify(result), /secret-value/);
+  const input = {
+    batch,
+    terms: [term],
+    jobs: [job.id],
+    productId: 'source',
+    requestId: randomUUID(),
+    metrics: example(999),
+    source: 'Semrush',
+    dataNature: 'collected',
+  };
+  await assert.rejects(act('promote', input), /请选择/);
+  await assert.rejects(
+    act('promote', { ...input, manualTerms: ['other'] }),
+    /确认清单/,
+  );
+  await assert.rejects(
+    act('promote', { ...input, manualTerms: [term] }, { id: 'unrelated' }),
+    /当前账号/,
+  );
+  await act('promote', { ...input, manualTerms: [term] });
+  const replay = await act('promote', { ...input, manualTerms: [term] });
+  assert.equal(replay.reused, true);
+  const concept = await act('concept', { batch });
+  assert.equal(concept.origin.productId, 'source');
+  assert.equal(concept.records.length, 1);
+  assert.equal(concept.records[0].dataNature, 'imported');
+  assert.equal(concept.records[0].source, '人工确认短语');
+  assert.equal(concept.records[0].metrics, undefined);
+  await drain();
+  const rows = await reads.list({
+    collection: 'keywords',
+    market: 'US',
+    conceptBatch: batch,
+  });
+  assert.equal(rows.total, 1);
+  assert.equal(rows.rows[0].term, term);
+  assert.equal(attempts, 1);
+  const remainingJobs = await pool.query('SELECT * FROM research_jobs');
+  assert.equal(remainingJobs.rows.length, 1);
+});
+
+test('historical task names work before monitor publication, with exact market, alias, hidden and removal rules', async (t) => {
+  const { saveKeyword, act, reads, drain, putDocument, pool } =
+    await workspace(t);
+  await drain();
+  const batch = 'Existing';
+  for (const [id, name, market] of [
+    ['first', 'Older', 'US'],
+    ['removed', batch, 'US'],
+    ['other', batch, 'MX'],
+    ['hidden', 'Hidden', 'US'],
+  ]) {
+    await saveKeyword({
+      id,
+      market,
+      batch: name,
+      term: `example ${id}`,
+      metrics: example(250, market),
+      dataNature: 'collected',
+      reviewStatus: 'selected',
+    });
+  }
+  await drain();
+  await putDocument('', BATCH_SETTINGS, {
+    aliases: { Older: batch },
+    keywordMembership: { [batch]: { removeIds: ['removed'] } },
+  });
+  await putDocument('', 'settings:concept-monitor-tasks', {
+    tasks: [{ batch: 'Hidden', markets: ['US'], hidden: true }],
+  });
+  const input = { market: 'US', kind: 'concept-monitor' };
+  const summary = await reads.statistics(input);
+  assert.equal(summary.snapshot.historical, true);
+  assert.deepEqual(
+    summary.rows.map((row) => [row.batch, row.keywords, row.productsToday]),
+    [[batch, 1, undefined]],
+  );
+  const catalog = await act('catalog', { batches: [batch, 'Hidden'] });
+  assert.equal(catalog.groups.length, 1);
+  assert.equal(catalog.groups[0].words[0].term, 'example first');
+  const concept = await act('concept', { batch });
+  assert.equal(concept.historical, true);
+  assert.deepEqual(
+    concept.records.map((word) => word.id),
+    ['first'],
+  );
+  await assert.rejects(act('concept', { batch: 'Hidden' }), /概念已变更/);
+  await assert.rejects(
+    act('promote', {
+      requestId: randomUUID(),
+      terms: ['example first'],
+      keywordIds: ['first'],
+      batch,
+    }),
+    /历史任务已使用此名称/,
+  );
+  const unchanged = await act('concept', { batch });
+  assert.equal(unchanged.historical, true);
+  const list = await reads.list({
+    collection: 'keywords',
+    market: 'US',
+    conceptBatch: batch,
+  });
+  assert.deepEqual(
+    list.rows.map((row) => row.id),
+    ['first'],
+  );
+  assert.equal(list.marketSummary.selected, 3);
+  const all = await reads.list({
+    collection: 'keywords',
+    market: 'ALL',
+    conceptBatch: batch,
+  });
+  assert.deepEqual(all.rows.map((row) => row.id).toSorted(), ['first', 'other']);
+  const dated = await reads.list({
+    collection: 'keywords',
+    market: 'ALL',
+    conceptBatch: batch,
+    conceptDay: summary.snapshot.day,
+  });
+  assert.equal(dated.total, 0);
+  await putDocument('', 'settings:concept-monitor-tasks', {
+    tasks: [
+      { batch: 'Hidden', markets: ['US'], hidden: true },
+      { batch, markets: ['US'], createdAt: new Date().toISOString() },
+    ],
+  });
+  const registered = await reads.statistics(input);
+  assert.equal(registered.rows[0].registered, true);
+  const before = await act('catalog', { batches: [batch] });
+  assert.equal(before.groups[0].words[0].term, 'example first');
+  const nowRegistered = await act('concept', { batch });
+  assert.deepEqual(
+    nowRegistered.records.map((word) => word.id),
+    ['first'],
+  );
+  const pending = await reads.list({
+    collection: 'keywords',
+    market: 'US',
+    rating: 'UNRATED',
+  });
+  assert.equal(pending.total, list.marketSummary.pending);
+  const priority = await reads.list({
+    collection: 'keywords',
+    market: 'US',
+    rating: 'PRIORITY',
+  });
+  assert.equal(priority.total, list.marketSummary.priority);
+  const remainingJobs = await pool.query('SELECT * FROM research_jobs');
+  assert.equal(remainingJobs.rows.length, 0);
+});
+
+test('concept drill-down follows a saved ID when another task wins for a similar spelling', async (t) => {
+  const { saveKeyword, reads, drain, pool } = await workspace(t);
+  await drain();
+  await saveKeyword({
+    id: 'winner',
+    market: 'US',
+    batch: 'Selected',
+    term: 'green gummies',
+    dataNature: 'collected',
+    reviewStatus: 'selected',
+  });
+  await drain();
+  // Preserve the shape of a valid saved row for a pre-deduplication import.
+  const stored = await pool.query('SELECT data FROM research_keywords');
+  await pool.query(
+    'INSERT INTO research_keywords(natural_key,data) VALUES($1,$2)',
+    [
+      'historical',
+      {
+        ...stored.rows[0].data,
+        id: 'assigned',
+        market: 'US',
+        batch: 'History',
+        term: 'green gummy',
+        dataNature: 'imported',
+        reviewStatus: 'pending',
+      },
+    ],
+  );
+  await drain();
+  const options = { collection: 'keywords', market: 'US' };
+  const overview = await reads.list(options);
+  assert.deepEqual(
+    overview.rows.map((r) => r.id),
+    ['winner'],
+  );
+  const detail = await reads.list({ ...options, conceptBatch: 'History' });
+  assert.deepEqual(
+    detail.rows.map((r) => r.id),
+    ['assigned'],
+  );
+  const ids = await reads.selection({ ...options, conceptBatch: 'History' });
+  assert.deepEqual(
+    ids.rows.map((r) => r.id),
+    ['assigned'],
+  );
+});

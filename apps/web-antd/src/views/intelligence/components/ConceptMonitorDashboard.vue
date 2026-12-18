@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { Keyword } from '../data';
+
 import {
   computed,
   onActivated,
@@ -23,11 +25,13 @@ import {
 } from 'ant-design-vue';
 
 import { cloudWorkspace } from '../cloud-workspace';
-import type { Keyword } from '../data';
 import { state } from '../data';
+import { createReadRequestScope } from '../read-request-scope';
+import { num, percent, tone } from '../selection/demand';
+import TrendChart from '../selection/TrendChart.vue';
+import { useConceptDemand } from '../selection/useConceptDemand';
 import { adminRequest, serverMode, session } from '../session';
 import { useStatistics } from '../statistics-queries';
-import { createReadRequestScope } from '../read-request-scope';
 import CollectionTime from './CollectionTime.vue';
 
 interface ConceptRow {
@@ -35,6 +39,9 @@ interface ConceptRow {
   batch: string;
   markets: string[];
   collectedAt: string;
+  historical?: boolean;
+  registered?: boolean;
+  createdAt?: string;
   keywords: number;
   keywordsToday: number;
   ads: number;
@@ -64,10 +71,39 @@ const query = computed(() => ({
   taskRevision: cloudWorkspace.taskRevision,
 }));
 const remote = useStatistics<ConceptRow>(query);
+const catalogRevision = computed(() =>
+  [
+    cloudWorkspace.taskRevision,
+    remote.snapshot.value?.revision,
+    remote.snapshot.value?.batchRevision,
+    remote.snapshot.value?.generatedAt,
+  ].join('|'),
+);
+const catalog = useConceptDemand(remote.rows, catalogRevision);
+const concepts = computed(() =>
+  remote.rows.value.map((row) => {
+    const summary = catalog.summaries.value.get(row.batch);
+    const pending = row.historical || (!!row.createdAt && !row.collectedAt);
+    const confirmed = summary?.demand?.rows.length;
+    const keywords =
+      pending && !row.historical && confirmed ? confirmed : row.keywords;
+    return {
+      ...row,
+      ...summary,
+      keywords,
+      pending,
+      hasKeywords: row.historical || !!confirmed,
+    };
+  }),
+);
+function refreshAll() {
+  void remote.reload(true);
+  catalog.reload();
+}
 const wideTable = useMediaQuery('(min-width: 768px)');
 const canMerge = computed(() => serverMode && session.user?.role === 'admin');
 const managementOpen = ref(false);
-const managementMode = ref<'edit' | 'delete'>('edit');
+const managementMode = ref<'delete' | 'edit'>('edit');
 const managementBatch = ref('');
 const managementTarget = ref('');
 const managementRevision = ref(0);
@@ -77,7 +113,7 @@ const managing = ref(false);
 const keywordSearch = ref('');
 const keywordPage = ref(1);
 const keywordPageSize = ref(20);
-type ManagedKeyword = Pick<Keyword, 'id' | 'term' | 'termZh' | 'market'>;
+type ManagedKeyword = Pick<Keyword, 'id' | 'market' | 'term' | 'termZh'>;
 const keywordRows = ref<ManagedKeyword[]>([]);
 const keywordTotal = ref(0);
 const keywordLoading = ref(false);
@@ -90,7 +126,7 @@ const linkedKeywordSearch = ref('');
 const linkedKeywordPage = ref(1);
 const selectedLinkedKeywordIds = ref<string[]>([]);
 const keywordPickerOpen = ref(false);
-const keywordPickerTrigger = ref<{ $el: HTMLElement } | null>(null);
+const keywordPickerTrigger = ref<null | { $el: HTMLElement }>(null);
 const pickedKeywords = ref<ManagedKeyword[]>([]);
 const filteredLinkedKeywords = computed(() => {
   const search = linkedKeywordSearch.value.trim().toLocaleLowerCase();
@@ -105,7 +141,7 @@ const filteredLinkedKeywords = computed(() => {
 const linkedKeywordSelection = computed(() => ({
   selectedRowKeys: selectedLinkedKeywordIds.value,
   preserveSelectedRowKeys: true,
-  onChange: (keys: (string | number)[]) => {
+  onChange: (keys: (number | string)[]) => {
     selectedLinkedKeywordIds.value = keys.map(String);
   },
   getCheckboxProps: () => ({ disabled: managing.value || !keywordReady.value }),
@@ -113,7 +149,7 @@ const linkedKeywordSelection = computed(() => ({
 const pickerKeywordSelection = computed(() => ({
   selectedRowKeys: pickedKeywords.value.map((keyword) => keyword.id),
   preserveSelectedRowKeys: true,
-  onChange: (keys: (string | number)[], rows: ManagedKeyword[]) => {
+  onChange: (keys: (number | string)[], rows: ManagedKeyword[]) => {
     const selected = new Set(keys.map(String));
     const records = new Map(
       [...pickedKeywords.value, ...rows].map((keyword) => [
@@ -215,10 +251,10 @@ async function loadManagementKeywords(initial = false) {
     keywordRows.value = result.rows;
     keywordTotal.value = result.total;
     keywordPage.value = result.page;
-  } catch (cause) {
+  } catch (error) {
     if (
       signal.aborted ||
-      (cause instanceof Error && cause.name === 'AbortError')
+      (error instanceof Error && error.name === 'AbortError')
     )
       return;
     if (
@@ -227,7 +263,7 @@ async function loadManagementKeywords(initial = false) {
       session.user?.id === account
     ) {
       keywordError.value =
-        cause instanceof Error ? cause.message : '关键词读取失败，请重试';
+        error instanceof Error ? error.message : '关键词读取失败，请重试';
     }
   } finally {
     if (request === keywordRequest) keywordLoading.value = false;
@@ -302,7 +338,7 @@ const mergeOptions = computed(() =>
 );
 const selectedRevision = ref(0);
 const mergeRequestId = ref('');
-function openManagement(batch: string, mode: 'edit' | 'delete') {
+function openManagement(batch: string, mode: 'delete' | 'edit') {
   if (!canMerge.value || merging.value || managing.value) return;
   cancelKeywordRead();
   managementBatch.value = batch;
@@ -380,10 +416,10 @@ async function manageTask() {
         ? '概念任务及关联关键词已更新'
         : '任务已从看板移除，关联资料和采集任务保留',
     );
-  } catch (cause) {
+  } catch (error) {
     if (session.user?.id === account) {
       managementError.value =
-        cause instanceof Error ? cause.message : '任务操作失败，请重试';
+        error instanceof Error ? error.message : '任务操作失败，请重试';
       void remote.reload(true);
     }
   } finally {
@@ -444,7 +480,7 @@ const destinations: Record<string, string> = {
 function destination(batch: string, key: string) {
   const kind = key.replace(/Today$|Week$/, '');
   return {
-    path: destinations[kind]!,
+    path: destinations[kind] ?? '/concepts',
     query: {
       conceptBatch: batch,
       market: state.market,
@@ -526,7 +562,7 @@ watch(
 );
 onActivated(() => void remote.reload(true));
 const fields = [
-  { title: '任务名称', key: 'batch', width: 200, fixed: 'left' as const },
+  { title: '概念名称', key: 'batch', width: 188 },
   { title: '市场', key: 'markets', width: 110 },
   { title: '关联关键词', key: 'keywords', width: 110 },
   { title: '今日新增关键词', key: 'keywordsToday', width: 135 },
@@ -542,28 +578,73 @@ const fields = [
   { title: '本周新增商品', key: 'productsWeek', width: 125 },
   { title: '采集时间（北京时间）', key: 'collectedAt', width: 180 },
 ];
+const periods = [
+  { label: '全部关联', suffix: '' },
+  { label: '今日新增', suffix: 'Today' },
+  { label: '本周新增', suffix: 'Week' },
+  { label: '完整看板', suffix: 'all' },
+];
+const period = ref(serverMode ? '' : 'all');
+const stacked = computed(
+  () => serverMode && !wideTable.value && period.value !== 'all',
+);
+const countLabels: Record<string, string> = {
+  ads: '广告',
+  keywords: '关键词',
+  products: '商品',
+  sites: '独立站',
+};
+function shortLabel(key: unknown) {
+  return countLabels[String(key).replace(/Today$|Week$/, '')];
+}
+function changePeriod(suffix: string) {
+  period.value = suffix;
+  if (suffix !== 'all' && /^(keywords|products|ads|sites)/.test(sort.value))
+    sort.value = sort.value.replace(/(Today|Week)$/, '') + suffix;
+  page.value = 1;
+}
 const columns = computed(() => {
-  const result = fields.map((field) => ({
+  const visible =
+    period.value === 'all'
+      ? fields
+      : fields.filter(
+          ({ key }) =>
+            ['batch', 'collectedAt', 'markets'].includes(key) ||
+            ['keywords', 'ads', 'sites', 'products'].some(
+              (name) => key === name + period.value,
+            ),
+        );
+  const allMarkets = state.market === 'ALL';
+  const display = visible.filter(({ key }) => allMarkets || key !== 'markets');
+  if (!allMarkets)
+    display.splice(
+      1,
+      0,
+      { title: '近 3 个月需求变化', key: 'demand', width: 176 },
+      { title: '可比月搜索量', key: 'volume', width: 142 },
+    );
+  const result = display.map((field) => ({
     ...field,
     dataIndex: field.key,
-    sorter: true,
+    fixed:
+      field.key === 'batch' && wideTable.value ? ('left' as const) : undefined,
+    sorter: !['demand', 'volume'].includes(field.key),
     sortDirections: ['descend', 'ascend'] as ('ascend' | 'descend')[],
     sortOrder: sort.value === field.key ? order.value : null,
   }));
   return canMerge.value
     ? [
-        result[0]!,
+        ...result,
         {
           title: '操作',
           key: 'actions',
           dataIndex: 'actions',
           width: 112,
-          fixed: wideTable.value ? ('left' as const) : undefined,
+          fixed: wideTable.value ? ('right' as const) : undefined,
           sorter: false,
           sortDirections: [] as ('ascend' | 'descend')[],
           sortOrder: null,
         },
-        ...result.slice(1),
       ]
     : result;
 });
@@ -594,25 +675,34 @@ function change(
   >
     <div class="hci-panel-head concept-monitor-head">
       <div>
-        <h2 id="concept-monitor-title">概念监控看板</h2>
-        <p>按任务名称汇总关联数据 · 每日北京时间 09:00 更新</p>
+        <h2 id="concept-monitor-title">
+          概念监控 ·
+          {{ remote.snapshot.value ? remote.total.value : '—' }} 个概念
+        </h2>
+        <p v-if="state.market === 'ALL'">
+          选择单个市场查看需求趋势，点击市场进入对应概念。
+        </p>
+        <p v-else>点击概念查看需求与来源，点击关联数量查看明细。</p>
       </div>
       <div class="concept-monitor-tools">
         <Button
           v-if="canMerge"
           :disabled="selectedBatches.length < 2 || merging || managing"
           @click="openMerge"
-          >合并任务<span v-if="selectedBatches.length"
-            >（{{ selectedBatches.length }}）</span
-          ></Button
         >
+          合并任务<span v-if="selectedBatches.length">（{{ selectedBatches.length }}）</span>
+        </Button>
         <Input
           v-model:value="search"
-          aria-label="搜索任务名称"
-          placeholder="搜索任务名称"
+          aria-label="搜索概念名称"
+          placeholder="搜索概念名称"
           allow-clear
         />
-        <Button :loading="remote.loading.value" @click="remote.reload(true)">
+        <Button
+          :loading="remote.loading.value"
+          aria-label="刷新概念库"
+          @click="refreshAll"
+        >
           刷新
         </Button>
       </div>
@@ -623,41 +713,86 @@ function change(
       :message="remote.error.value"
       show-icon
     />
-    <p v-if="remote.snapshot.value" class="hci-subtle concept-monitor-note">
+    <Alert
+      v-if="catalog.error.value"
+      :message="`需求趋势暂不可用 · ${catalog.error.value}`"
+      type="warning"
+      show-icon
+    >
+      <template #action><Button @click="catalog.reload">重试</Button></template>
+    </Alert>
+    <p
+      v-if="remote.snapshot.value?.historical"
+      class="hci-subtle concept-monitor-note"
+    >
+      已按历史任务整理现有关键词，其他关联数据将在汇总后显示。
+    </p>
+    <p
+      v-else-if="remote.snapshot.value"
+      class="hci-subtle concept-monitor-note"
+    >
       汇总更新于 <CollectionTime :at="remote.snapshot.value.generatedAt" /> ·
       今日新增统计日期：{{ remote.snapshot.value.day }}（北京时间）
-      <span v-if="remote.snapshot.value.weekStart"
-        >· 本周：{{ remote.snapshot.value.weekStart }} ～
-        {{ remote.snapshot.value.weekEnd }}</span
-      >
+      <span v-if="remote.snapshot.value.weekStart">· 本周：{{ remote.snapshot.value.weekStart }} ～
+        {{ remote.snapshot.value.weekEnd }}</span>
       <span v-if="remote.snapshot.value.indexing">
         · 后台数据更新中，汇总每 5 分钟自动补充
       </span>
     </p>
+    <div
+      v-if="serverMode"
+      class="kw-view monitor-periods"
+      aria-label="统计范围"
+    >
+      <button
+        v-for="item in periods"
+        :key="item.suffix"
+        :aria-pressed="period === item.suffix"
+        @click="changePeriod(item.suffix)"
+      >
+        {{ item.label }}
+      </button>
+    </div>
+    <!-- Remount when changing presentation. Ant keeps the previous scroll width
+         if a wide table switches back to a single column in place. -->
     <Table
+      :key="stacked ? 'summary' : 'columns'"
       row-key="batch"
       size="small"
-      :columns="columns"
-      :data-source="remote.rows.value"
+      :columns="stacked ? columns.slice(0, 1) : columns"
+      :data-source="concepts"
       :row-selection="
         canMerge
           ? {
+              columnWidth: 36,
               selectedRowKeys: selectedBatches,
               preserveSelectedRowKeys: true,
               onChange: selectBatches,
-              getCheckboxProps: () => ({ disabled: merging || managing }),
+              getCheckboxProps: (row: ConceptRow) => ({
+                disabled:
+                  merging || managing || (row.historical && !row.registered),
+              }),
             }
           : undefined
       "
       :loading="remote.loading.value"
-      :scroll="{ x: canMerge ? 2162 : 2050 }"
+      :scroll="
+        stacked
+          ? undefined
+          : {
+              x: columns.reduce(
+                (width, col) => width + col.width,
+                canMerge ? 40 : 0,
+              ),
+            }
+      "
       :pagination="{
         total: remote.total.value,
         current: remote.pagination.value.page,
         pageSize,
         showSizeChanger: true,
         pageSizeOptions: ['10', '20', '50', '100'],
-        showTotal: (total: number) => `共 ${total} 个任务`,
+        showTotal: (total: number) => `共 ${total} 个概念`,
       }"
       @change="change"
     >
@@ -675,49 +810,147 @@ function change(
           }}</span>
         </div>
       </template>
-      <template #bodyCell="{ column, record }">
-        <Tooltip v-if="column.key === 'batch'" :title="record.batch">
-          <span class="concept-batch">{{ record.batch }}</span>
-        </Tooltip>
-        <div v-else-if="column.key === 'actions'" class="concept-task-actions">
-          <Button
-            type="link"
-            size="small"
-            :disabled="merging || managing"
-            :aria-label="`编辑任务${record.batch}`"
-            @click="openManagement(record.batch, 'edit')"
-            >编辑</Button
+      <template #bodyCell="{ column: field, record }">
+        <div :class="stacked ? 'concept-mobile' : 'concept-cell'">
+          <div
+            v-for="column in stacked ? columns : [field]"
+            :key="column.key"
+            :class="
+              stacked
+                ? ['concept-field', { metric: shortLabel(column.key) }]
+                : 'concept-cell'
+            "
+            :data-field="column.key"
           >
-          <Button
-            type="link"
-            size="small"
-            danger
-            :disabled="merging || managing"
-            :aria-label="`删除任务${record.batch}`"
-            @click="openManagement(record.batch, 'delete')"
-            >删除</Button
-          >
+            <small v-if="stacked && shortLabel(column.key)">{{
+              shortLabel(column.key)
+            }}</small>
+            <small v-if="stacked && column.key === 'demand'">近 3 个月需求变化</small>
+            <small v-if="stacked && column.key === 'volume'">可比月搜索量</small>
+            <Tooltip v-if="column.key === 'batch'" :title="record.batch">
+              <RouterLink
+                v-if="
+                  serverMode &&
+                  (state.market !== 'ALL' || record.markets.length === 1)
+                "
+                class="concept-batch sel-link"
+                :to="{
+                  path: '/concepts',
+                  query: {
+                    market:
+                      state.market === 'ALL' ? record.markets[0] : state.market,
+                    batch: record.batch,
+                  },
+                }"
+              >
+                {{ record.batch }}
+              </RouterLink>
+              <span v-else class="concept-batch">{{ record.batch }}</span>
+            </Tooltip>
+            <RouterLink
+              v-else-if="column.key === 'demand'"
+              class="sel-catalog-trend"
+              :class="
+                record.demand?.sufficient
+                  ? tone(record.demand.change)
+                  : 'sel-muted'
+              "
+              :to="{
+                path: '/concepts',
+                query: { market: state.market, batch: record.batch },
+              }"
+            >
+              <template v-if="record.demand?.sufficient">
+                <TrendChart small :values="record.demand.series" />
+                <b>{{
+                  record.demand.change === null
+                    ? '基期为零'
+                    : percent(record.demand.change)
+                }}</b>
+              </template>
+              <span v-else>{{
+                record.reason || (catalog.loading.value ? '读取中' : '待汇总')
+              }}</span>
+            </RouterLink>
+            <span v-else-if="column.key === 'volume'">
+              <b>{{
+                record.demand?.volume ? num(record.demand.volume) : '—'
+              }}</b>
+              <small v-if="record.demand">可比词 {{ record.demand.valid.length }} /
+                {{ record.demand.rows.length }}</small>
+            </span>
+            <span
+              v-else-if="
+                column.key === 'actions' &&
+                record.historical &&
+                !record.registered
+              "
+              class="hci-subtle"
+              >历史任务</span>
+            <div
+              v-else-if="column.key === 'actions'"
+              class="concept-task-actions"
+            >
+              <Button
+                type="link"
+                size="small"
+                :disabled="merging || managing"
+                :aria-label="`编辑任务${record.batch}`"
+                @click="openManagement(record.batch, 'edit')"
+              >
+                编辑
+              </Button>
+              <Button
+                type="link"
+                size="small"
+                danger
+                :disabled="merging || managing"
+                :aria-label="`删除任务${record.batch}`"
+                @click="openManagement(record.batch, 'delete')"
+              >
+                删除
+              </Button>
+            </div>
+            <span v-else-if="column.key === 'markets'" class="concept-markets">
+              <RouterLink
+                v-for="market in record.markets"
+                :key="market"
+                class="sel-link"
+                :to="{
+                  path: '/concepts',
+                  query: { market, batch: record.batch },
+                }"
+                >{{ market }}</RouterLink>
+            </span>
+            <span
+              v-else-if="
+                record.pending &&
+                !(column.key === 'keywords' && record.hasKeywords)
+              "
+              class="hci-subtle"
+            >
+              待汇总
+            </span>
+            <CollectionTime
+              v-else-if="column.key === 'collectedAt'"
+              :at="record.collectedAt"
+            />
+            <RouterLink
+              v-else-if="record[String(column.key)] !== undefined"
+              :to="destination(record.batch, String(column.key))"
+              class="concept-count"
+              :class="{
+                'concept-new':
+                  /Today$|Week$/.test(String(column.key)) &&
+                  record[String(column.key)] > 0,
+              }"
+              :aria-label="`${record.batch} · ${column.title} ${record[String(column.key)]}，查看列表`"
+            >
+              {{ record[String(column.key)] }}
+            </RouterLink>
+            <span v-else>—</span>
+          </div>
         </div>
-        <span v-else-if="column.key === 'markets'">{{
-          record.markets.join(' / ') || '—'
-        }}</span>
-        <CollectionTime
-          v-else-if="column.key === 'collectedAt'"
-          :at="record.collectedAt"
-        />
-        <RouterLink
-          v-else-if="record[String(column.key)] !== undefined"
-          :to="destination(record.batch, String(column.key))"
-          class="concept-count"
-          :class="{
-            'concept-new':
-              /Today$|Week$/.test(String(column.key)) &&
-              record[String(column.key)] > 0,
-          }"
-          :aria-label="`${record.batch} · ${column.title} ${record[String(column.key)]}，查看列表`"
-          >{{ record[String(column.key)] }}</RouterLink
-        >
-        <span v-else>—</span>
       </template>
     </Table>
     <Modal
@@ -763,10 +996,8 @@ function change(
         >
           <div class="concept-keyword-heading">
             <h3>已关联关键词（{{ chosenKeywords.length }}）</h3>
-            <span class="hci-subtle" role="status"
-              >待添加 {{ addedKeywordIds.length }} · 待移除
-              {{ removedKeywordIds.length }}</span
-            >
+            <span class="hci-subtle" role="status">待添加 {{ addedKeywordIds.length }} · 待移除
+              {{ removedKeywordIds.length }}</span>
           </div>
           <p class="hci-subtle">
             移除仅取消本概念的关联，关键词库中的记录保留；点击保存后生效。
@@ -783,16 +1014,18 @@ function change(
               ref="keywordPickerTrigger"
               :disabled="managing || !keywordReady || keywordConflict"
               @click="openKeywordPicker"
-              >添加关键词</Button
             >
+              添加关键词
+            </Button>
             <Button
               danger
               :disabled="
                 managing || !keywordReady || !selectedLinkedKeywordIds.length
               "
               @click="removeSelectedKeywords"
-              >批量移除（{{ selectedLinkedKeywordIds.length }}）</Button
             >
+              批量移除（{{ selectedLinkedKeywordIds.length }}）
+            </Button>
           </div>
           <p class="hci-subtle" role="status">
             筛选结果 {{ filteredLinkedKeywords.length }} 个 · 已选
@@ -818,8 +1051,7 @@ function change(
           >
             <template #bodyCell="{ column, record }">
               <div v-if="column.key === 'term'" class="concept-keyword-name">
-                <span>{{ record.term }}</span
-                ><small v-if="record.termZh" class="hci-subtle">{{
+                <span>{{ record.term }}</span><small v-if="record.termZh" class="hci-subtle">{{
                   record.termZh
                 }}</small>
               </div>
@@ -831,8 +1063,9 @@ function change(
                 :disabled="managing || !keywordReady"
                 :aria-label="`移除关联关键词${record.term}`"
                 @click="removeManagementKeyword(record.id)"
-                >移除</Button
               >
+                移除
+              </Button>
             </template>
           </Table>
           <Alert
@@ -842,14 +1075,15 @@ function change(
             :message="keywordError"
             style="margin: 12px 0"
           >
-            <template v-if="!keywordConflict" #action
-              ><Button
+            <template v-if="!keywordConflict" #action>
+              <Button
                 size="small"
                 :disabled="keywordLoading"
                 @click="loadManagementKeywords(!keywordReady)"
-                >重试</Button
-              ></template
-            >
+              >
+                重试
+              </Button>
+            </template>
           </Alert>
         </section>
       </template>
@@ -915,8 +1149,9 @@ function change(
             size="small"
             :disabled="keywordLoading"
             @click="loadManagementKeywords()"
-            >重试</Button
           >
+            重试
+          </Button>
         </template>
       </Alert>
       <Table
@@ -942,12 +1177,8 @@ function change(
       >
         <template #bodyCell="{ column, record }">
           <div v-if="column.key === 'term'" class="concept-keyword-name">
-            <span
-              >{{ record.term
-              }}<small v-if="chosenKeywordIds.has(record.id)" class="hci-subtle"
-                >（已关联）</small
-              ></span
-            >
+            <span>{{ record.term
+              }}<small v-if="chosenKeywordIds.has(record.id)" class="hci-subtle">（已关联）</small></span>
             <small v-if="record.termZh" class="hci-subtle">{{
               record.termZh
             }}</small>
@@ -974,9 +1205,7 @@ function change(
         提交后在后台执行，可关闭此页面，在“监控与任务”查看进度。
       </p>
       <p class="concept-merge-names">{{ selectedBatches.join('、') }}</p>
-      <label for="concept-merge-target"
-        >目标任务名称（选择已有名称或输入新名称）</label
-      >
+      <label for="concept-merge-target">目标任务名称（选择已有名称或输入新名称）</label>
       <AutoComplete
         id="concept-merge-target"
         v-model:value="mergeTarget"
@@ -1003,21 +1232,96 @@ function change(
 </template>
 
 <style scoped>
+.concept-cell {
+  display: contents;
+}
+
+.concept-mobile {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 6px;
+  align-items: center;
+  padding: 4px 0;
+}
+
+.concept-field {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.concept-field small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.concept-field .concept-batch {
+  max-width: 100%;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.concept-field[data-field='demand'] {
+  grid-column: span 2;
+}
+
+.concept-mobile .sel-catalog-trend {
+  gap: 5px;
+  min-height: 30px;
+}
+
+.concept-mobile .sel-catalog-trend .sel-mini {
+  width: 48%;
+  min-width: 0;
+}
+
+.concept-field[data-field='volume'] {
+  grid-column: span 2;
+}
+
+.concept-field.metric {
+  grid-column: span 1;
+  padding-block: 6px;
+  text-align: center;
+  background: var(--shade);
+  border-radius: 6px;
+}
+
+.concept-field[data-field='collectedAt'],
+.concept-field[data-field='actions'] {
+  grid-column: span 2;
+  color: var(--muted);
+}
+
+.concept-field[data-field='actions'] {
+  justify-self: end;
+}
+
+.concept-mobile .concept-count {
+  display: block;
+  font-weight: 600;
+}
+
 .concept-monitor {
   min-width: 0;
   margin-bottom: 20px;
 }
+
 .concept-monitor-tools {
   display: flex;
-  align-items: center;
   gap: 8px;
+  align-items: center;
   width: 480px;
   max-width: 100%;
 }
+
 .concept-monitor .concept-monitor-tools > :deep(.ant-btn) {
   flex: 0 0 auto;
   height: 32px;
 }
+
 .concept-monitor .concept-monitor-tools > :deep(.ant-input-affix-wrapper) {
   flex: 1 1 180px;
   min-width: 0;
@@ -1025,34 +1329,41 @@ function change(
   min-height: 32px;
   padding: 4px 11px;
 }
+
 .concept-monitor-tools :deep(.ant-input-affix-wrapper > .ant-input) {
   height: auto;
   min-height: 0;
   padding: 0;
   line-height: 22px;
 }
+
+.concept-markets,
 .concept-task-actions {
   display: flex;
   gap: 4px;
   white-space: nowrap;
 }
+
 .concept-task-actions :deep(.ant-btn) {
   padding-inline: 2px;
 }
+
 .concept-monitor-note {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 4px;
+  align-items: center;
   margin-bottom: 12px;
 }
+
 .concept-monitor-empty {
   display: flex;
-  min-height: 64px;
+  gap: 8px;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  min-height: 64px;
 }
+
 .concept-batch {
   display: block;
   max-width: 180px;
@@ -1060,76 +1371,92 @@ function change(
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .concept-count.concept-new {
-  color: var(--hci-green, #176b54);
   font-weight: 600;
+  color: var(--hci-green, #176b54);
 }
+
 .concept-count {
   color: var(--hci-blue, #1677ff);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
 .concept-count:hover {
   text-decoration-thickness: 2px;
 }
+
 .concept-count:focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid currentcolor;
   outline-offset: 3px;
 }
+
 .concept-merge-names {
-  overflow-wrap: anywhere;
   margin: 12px 0;
+  overflow-wrap: anywhere;
 }
+
 .concept-keyword-editor {
   margin-top: 20px;
 }
+
 .concept-keyword-heading {
   display: flex;
   flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
 }
+
 .concept-keyword-editor h3 {
   margin: 12px 0 8px;
   font-weight: 600;
 }
+
 .concept-keyword-name {
   display: flex;
   flex-direction: column;
   overflow-wrap: anywhere;
 }
+
 .concept-keyword-toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 8px;
+  align-items: center;
   margin: 12px 0;
 }
+
 .concept-keyword-toolbar > .ant-input-affix-wrapper {
   flex: 1 1 240px;
   min-width: 0;
 }
+
 @media (max-width: 640px) {
   .concept-keyword-picker-table :deep(.ant-pagination) {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     row-gap: 8px;
+    justify-content: flex-end;
   }
+
   .concept-keyword-picker-table :deep(.ant-pagination-total-text) {
     flex: 1 0 100%;
     margin-right: 0;
   }
+
   .concept-keyword-picker-table :deep(.ant-pagination-options) {
     display: inline-flex;
     margin-left: 0;
   }
+
   .concept-monitor-head {
-    align-items: stretch;
     flex-direction: column;
     gap: 12px;
+    align-items: stretch;
   }
+
   .concept-monitor-tools {
     width: 100%;
   }

@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import CollectionTimeFilter from './components/CollectionTimeFilter.vue';
-import { matchesCollectionRange } from '../../../../../server/collection-time.mjs';
-import { CONCEPT_SEED_OUTPUT_SPEC } from '../../../../../server/concept-seed-prompt.mjs';
 import type { Keyword, Market } from './data';
 import type { KeywordViewFilters } from './keyword-views';
+import type { Lead } from './selection/leads';
 
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import { useMediaQuery } from '@vueuse/core';
 import {
   Alert,
   Button,
@@ -25,6 +24,8 @@ import {
   Tooltip,
 } from 'ant-design-vue';
 
+import { matchesCollectionRange } from '../../../../../server/collection-time.mjs';
+import { CONCEPT_SEED_OUTPUT_SPEC } from '../../../../../server/concept-seed-prompt.mjs';
 import {
   cloudWorkspace,
   loadWorkspaceDetail,
@@ -32,10 +33,10 @@ import {
   syncCloudWorkspace,
 } from './cloud-workspace';
 import { researchSourceTags } from './competitor-monitor';
-import { useConceptSeedSuggestions } from './concept-seed-suggestions';
-import { useConceptSeedMatching } from './concept-seed-matching';
 import CollectionEstimate from './components/CollectionEstimate.vue';
+import CollectionTimeFilter from './components/CollectionTimeFilter.vue';
 import CompactTags from './components/CompactTags.vue';
+import ConceptBatchFilter from './components/ConceptBatchFilter.vue';
 import CoreListControls from './components/CoreListControls.vue';
 import CoreMetricsPanel from './components/CoreMetricsPanel.vue';
 import EvidenceMetric from './components/EvidenceMetric.vue';
@@ -52,9 +53,11 @@ import SavedKeywordViews from './components/SavedKeywordViews.vue';
 import ScoreRangeFilter from './components/ScoreRangeFilter.vue';
 import SemrushHotwordsSidebar from './components/SemrushHotwordsSidebar.vue';
 import SemrushKeywordMetrics from './components/SemrushKeywordMetrics.vue';
-import { semrushKeywordExport } from './semrush-keyword-metrics';
 import SocialTrendCell from './components/SocialTrendCell.vue';
 import WorkspaceReadStatus from './components/WorkspaceReadStatus.vue';
+import { useConceptBatchFilter } from './concept-batch-filter';
+import { useConceptSeedMatching } from './concept-seed-matching';
+import { useConceptSeedSuggestions } from './concept-seed-suggestions';
 import {
   audit,
   categories,
@@ -64,12 +67,11 @@ import {
   markets,
   state,
 } from './data';
-import { keywordJob, startKeywordJob, stopKeywordJob } from './keyword-jobs';
 import { keywordAssociationColumns } from './keyword-association-columns';
 import { keywordCollectionExport, keywordFirstCollectionLabel } from './keyword-collection-time';
-import { collectionTimeLabel } from './resource-metadata';
-import { keywordChineseName } from './keyword-names';
 import { dedupeKeywords, keywordIdentity } from './keyword-identity';
+import { keywordJob, startKeywordJob, stopKeywordJob } from './keyword-jobs';
+import { keywordChineseName } from './keyword-names';
 import {
   assessKeyword,
   KEYWORD_MODEL_VERSION,
@@ -80,13 +82,18 @@ import {
   requireCompleteSelection,
   resolveSelection,
 } from './keyword-selection';
+import { useListFilterMemory } from './list-filter-memory';
 import { emptyScoreFilter, matchesScore } from './resource-list';
+import { collectionTimeLabel } from './resource-metadata';
+import { num } from './selection/demand';
+import ValidationDialog from './selection/ValidationDialog.vue';
+import { semrushKeywordExport } from './semrush-keyword-metrics';
 import { adminRequest, serverMode } from './session';
 import { keywordSourceStatus } from './site-discovery';
 import { useCoreList } from './use-core-list';
-import { useListFilterMemory } from './list-filter-memory';
-const listMemory = useListFilterMemory('research');
 import { useWorkspaceList } from './workspace-queries';
+
+const listMemory = useListFilterMemory('research');
 
 const core = useCoreList('keywords');
 const { period: corePeriod } = core;
@@ -96,6 +103,20 @@ const router = useRouter();
 const open = ref(false);
 const researchStep = ref<1 | 2>(1);
 const modelOpen = ref(false);
+const validation = ref<Lead>();
+function verifyKeyword(record: Keyword) {
+  validation.value = {
+    type: 'ingredient',
+    id: `keyword:${record.id}`,
+    keywordId: record.id,
+    market: record.market,
+    title: record.term,
+    source: ['关键词研究', record.batch, record.term].filter(Boolean).join(' · '),
+    seeds: [record.term],
+    scope: record.term,
+    name: (record.termZh || record.term).slice(0, 100),
+  };
+}
 const supplementSubmitting = ref(false);
 const supplementOpen = ref(false);
 const semrushRefreshMetrics = ref(false);
@@ -115,7 +136,7 @@ const seedMatching = useConceptSeedMatching(async (keywords) => {
   const saved = new Set(state.keywords.map((record) => keywordIdentity(record.term)));
   return { keywords: keywords.filter((term) => !saved.has(keywordIdentity(term))), existingKeywords: keywords.filter((term) => saved.has(keywordIdentity(term))) };
 });
-const { busy: matchingSeeds, error: seedMatchError, existingKeywords: existingSeeds } = seedMatching;
+const { busy: matchingSeeds, error: seedMatchError, existingKeywords: existingSeeds, filter: filterSeeds } = seedMatching;
 const seedSuggestions = useConceptSeedSuggestions(async (input) => {
   if (!serverMode) return { configured: false };
   return adminRequest<{ configured?: boolean; keywords?: string[]; message?: string }>(
@@ -155,13 +176,12 @@ watch(
   () => state.market,
   () => {
     closeDetail();
+    validation.value = undefined;
     tagFilter.value = [];
   },
 );
 const pageSize = listMemory.field('pageSize', 10);
 const currentPage = listMemory.field('currentPage', 1);
-import ConceptBatchFilter from './components/ConceptBatchFilter.vue';
-import {useConceptBatchFilter} from './concept-batch-filter';
 const concept=useConceptBatchFilter('/research');
 const remote = useWorkspaceList<Keyword>(
   'keywords',
@@ -279,6 +299,8 @@ watch(open, (value) => {
     form.markets = state.market === 'ALL' ? ['US'] : [state.market];
     researchError.value = '';
     void loadConceptTasks();
+  } else if (route.query.new) {
+    void router.replace({ query: { ...route.query, new: undefined, extend: undefined } });
   }
 }, { immediate: true });
 async function loadConceptTasks() {
@@ -290,10 +312,10 @@ async function loadConceptTasks() {
       ? await adminRequest<{ tasks: Array<{ batch: string; markets: string[] }> }>('server_concept_tasks_list', {})
       : { tasks: [...new Set(state.keywords.map((record) => record.batch).filter((batch): batch is string => Boolean(batch)))].map((batch) => ({ batch, markets: [] })) };
     if (ticket === conceptTasksRevision && open.value) conceptTasks.value = result.tasks;
-  } catch (cause) {
+  } catch (error) {
     if (ticket === conceptTasksRevision && open.value) {
       conceptTasks.value = [];
-      conceptTasksError.value = cause instanceof Error ? cause.message : '概念任务加载失败，请重试。';
+      conceptTasksError.value = error instanceof Error ? error.message : '概念任务加载失败，请重试。';
     }
   } finally {
     if (ticket === conceptTasksRevision) loadingConceptTasks.value = false;
@@ -340,6 +362,7 @@ const localRows = computed(() =>
       matchesScore(record.assessment.score, scoreFilter.value) &&
       (category.value === 'ALL' || record.category === category.value) &&
       (rating.value === 'ALL' ||
+        (rating.value === 'PRIORITY' && ['A', 'B'].includes(record.assessment.grade || '')) ||
         (rating.value === 'UNRATED'
           ? !record.assessment.grade
           : record.assessment.grade === rating.value)) &&
@@ -481,7 +504,7 @@ const columns = [
     title: '研究评分',
     key: 'score',
     width: 78,
-    sortDirections: ['descend', 'ascend'] as ('descend' | 'ascend')[],
+    sortDirections: ['descend', 'ascend'] as ('ascend' | 'descend')[],
     sorter: serverMode
       ? true
       : (a: Keyword, b: Keyword) =>
@@ -491,7 +514,7 @@ const columns = [
     title: '自然搜索 KD',
     key: 'naturalSearchKd',
     width: 108,
-    sortDirections: ['ascend', 'descend'] as ('descend' | 'ascend')[],
+    sortDirections: ['ascend', 'descend'] as ('ascend' | 'descend')[],
     sorter: serverMode
       ? true
       : (a: Keyword, b: Keyword) =>
@@ -513,7 +536,7 @@ const columns = [
     title: '最近采集时间（北京时间）',
     key: 'collectedAt',
     width: 160,
-    sortDirections: ['descend', 'ascend'] as ('descend' | 'ascend')[],
+    sortDirections: ['descend', 'ascend'] as ('ascend' | 'descend')[],
     sorter: serverMode
       ? true
       : (a: Keyword, b: Keyword) =>
@@ -527,9 +550,22 @@ const columns = [
   { title: 'FB趋势', key: 'facebook', width: 108 },
   { title: '操作', key: 'actions', width: 112, fixed: 'right' as const },
 ];
+const advanced = ref(!serverMode);
+const detailed = ref(!serverMode);
+const narrow = useMediaQuery('(max-width: 760px)');
+const hiddenFilters = computed(() => [
+  collectedRange.value.length, category.value !== 'ALL',
+  ratingStatus.value !== 'ALL', tagFilter.value.length,
+  timeRange.value !== 'ALL', scoreFilter.value.status !== 'all',
+  scoreFilter.value.min !== null, scoreFilter.value.max !== null,
+].filter(Boolean).length);
+const summaryColumns: Record<string, number> = {
+  term: 204, batch: 126, market: 96, grade: 80, score: 118,
+  naturalSearchKd: 115, 'core:searchVolume': 115, semrushTrend: 172, actions: 124,
+};
 const displayColumns = computed(() => {
   const all = core.columns(columns);
-  const trends = new Set(['facebook', 'instagram', 'tiktok', 'trend', 'semrushTrend']);
+  const trends = new Set(['facebook', 'instagram', 'semrushTrend', 'tiktok', 'trend']);
   const ordered = [
     ...all.filter(
       (column) => !trends.has(column.key || '') && column.key !== 'actions',
@@ -537,9 +573,13 @@ const displayColumns = computed(() => {
     ...all.filter((column) => trends.has(column.key || '')),
     ...all.filter((column) => column.key === 'actions'),
   ];
-  return ordered.map((column) => ({
+  const compact = narrow.value ? { term: 160, actions: 100 } : summaryColumns;
+  const visible = detailed.value ? ordered : ordered
+    .filter((column) => Object.hasOwn(compact, column.key || ''))
+    .map((column) => ({ ...column, width: (compact as Record<string, number>)[column.key || ''], fixed: undefined }));
+  return visible.map((column) => ({
     ...column,
-    ...(['collectedAt', 'score', 'naturalSearchKd', 'relatedAds', 'relatedProducts', 'relatedSites', 'core:searchVolume'].includes(column.key || '')
+    ...(['collectedAt', 'core:searchVolume', 'naturalSearchKd', 'relatedAds', 'relatedProducts', 'relatedSites', 'score'].includes(column.key || '')
       ? {
           sortOrder:
             remote.sort.value === column.key
@@ -601,7 +641,7 @@ function relatedCollection(key: unknown): 'ads' | 'products' | 'sites' {
   return 'ads';
 }
 function openRelated(collection: 'ads' | 'products' | 'sites', id: string) {
-  const path = collection === 'ads' ? '/ads' : collection === 'products' ? '/products' : '/sites';
+  const path = `/${collection}`;
   const query = { keywordId: id };
   void router.push({ path, query });
 }
@@ -648,7 +688,7 @@ async function generateSeedSuggestions() {
 }
 async function matchSeedKeywords() {
   if (!open.value || researchStep.value !== 2 || suggestingSeeds.value) return null;
-  const filtered = await seedMatching.filter(form.seeds);
+  const filtered = await filterSeeds(form.seeds);
   if (filtered && open.value) form.seeds = filtered.join('\n');
   return filtered;
 }
@@ -678,7 +718,7 @@ async function submitResearch() {
     form.markets.length === 0 ||
     form.sources.length === 0
   ) {
-    researchError.value = seeds.length === 0 && existingSeeds.value.length
+    researchError.value = seeds.length === 0 && existingSeeds.value.length > 0
       ? '没有可拓展的新种子词，请输入新词；已过滤的已有词可通过编辑概念任务关联。'
       : '请填写种子词，至少选择一个市场和找词渠道。';
     return;
@@ -927,19 +967,35 @@ function saveMetrics() {
   );
   message.success('评分依据已保存并重新评级');
 }
-watch(collectedRange, () => { if (collectedRange.value.length) timeRange.value = 'ALL'; currentPage.value = 1; clearSelection(); });
+watch(collectedRange, () => { if (collectedRange.value.length > 0) timeRange.value = 'ALL'; currentPage.value = 1; clearSelection(); });
 watch(timeRange, () => { if (timeRange.value !== 'ALL') collectedRange.value = []; });
-concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[]; category.value=rating.value=ratingStatus.value=timeRange.value='ALL'; scoreFilter.value=emptyScoreFilter(); tagFilter.value=[]; favoritesOnly.value=false; currentPage.value=1; clearSelection();});
+function resetKeywords(grade = 'ALL') {
+  search.value = batchFilter.value = '';
+  collectedRange.value = [];
+  category.value = ratingStatus.value = timeRange.value = 'ALL';
+  rating.value = grade;
+  scoreFilter.value = emptyScoreFilter();
+  tagFilter.value = [];
+  favoritesOnly.value = false;
+  currentPage.value = 1;
+  clearSelection();
+}
+function showMarketKeywords(grade: string) {
+  if (concept.batch.value || route.query.keywordId)
+    void router.replace({ path: '/research', query: { market: state.market } });
+  resetKeywords(grade);
+}
+concept.onEntry(() => resetKeywords());
 </script>
 
 <template>
   <main class="hci-page">
     <ConceptBatchFilter :batch="concept.batch.value" :day="concept.day.value" :week="concept.week.value" @clear="concept.clear" />
     <PageHeader
-      title="概念研究"
+      title="关键词研究"
       description="从一个概念方向生成种子关键词，拓展并评分后决定哪些词值得继续研究。"
     >
-      <Button @click="router.push('/selected-keywords')">
+      <Button v-if="!serverMode" @click="router.push('/selected-keywords')">
         已入选关键词（{{ summary.selected }}）
       </Button>
       <Button @click="modelOpen = true">评分模型</Button>
@@ -978,7 +1034,22 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
         </Button>
       </template>
     </Alert>
-    <div class="keyword-summary">
+    <ValidationDialog v-if="validation" :lead="validation" @close="validation = undefined" />
+    <nav v-if="serverMode" class="sel-metrics" aria-label="当前市场关键词">
+      <button @click="showMarketKeywords('ALL')">
+        <span>当前市场关键词</span><b>{{ num(summary.total) }}</b><small>清除筛选 · 查看全部</small>
+      </button>
+      <button :class="{ active: rating === 'PRIORITY' }" @click="showMarketKeywords('PRIORITY')">
+        <span>A / B 研究候选</span><b>{{ num(summary.priority) }}</b><small>含暂评</small>
+      </button>
+      <button :class="{ active: rating === 'UNRATED' }" @click="showMarketKeywords('UNRATED')">
+        <span>待评级</span><b>{{ num(summary.pending) }}</b><small>证据不足</small>
+      </button>
+      <RouterLink :to="{ path: '/selected-keywords', query: { market: state.market } }">
+        <span>人工已入选</span><b>{{ num(summary.selected) }}</b><small>查看入选关键词 →</small>
+      </RouterLink>
+    </nav>
+    <div v-else class="keyword-summary">
       <div>
         <span>当前市场关键词</span><b>{{ summary.total ?? '—' }}</b>
       </div>
@@ -993,7 +1064,7 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
       </div>
     </div>
     <section class="hci-panel">
-      <CollectionTimeFilter v-model="collectedRange" />
+      <CollectionTimeFilter v-show="advanced" v-model="collectedRange" />
 
       <div class="hci-toolbar keyword-filters hci-filter-toolbar">
         <Input.Search
@@ -1009,6 +1080,7 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
           aria-label="按任务名称检索"
         />
         <Select
+          v-show="advanced"
           v-model:value="category"
           aria-label="按研究品类筛选"
           :options="[
@@ -1021,6 +1093,7 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
           aria-label="按评级筛选"
           :options="[
             { label: '全部评级', value: 'ALL' },
+            { label: 'A / B 研究候选', value: 'PRIORITY' },
             ...['A', 'B', 'C', 'D'].map((value) => ({
               label: `${value} 类（含暂评）`,
               value,
@@ -1029,6 +1102,7 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
           ]"
         />
         <Select
+          v-show="advanced"
           v-model:value="ratingStatus"
           aria-label="按评级状态筛选"
           :options="[
@@ -1039,6 +1113,7 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
           ]"
         />
         <Select
+          v-show="advanced"
           v-model:value="tagFilter"
           :options="tagOptions"
           aria-label="按分析标签筛选"
@@ -1050,6 +1125,7 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
           option-filter-prop="label"
         />
         <Select
+          v-show="advanced"
           v-model:value="timeRange"
           aria-label="按抓取时间筛选"
           :options="[
@@ -1062,24 +1138,16 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
           ]"
         />
         <Checkbox v-model:checked="favoritesOnly">仅看收藏</Checkbox>
-        <Button
-          @click="
-            search = '';
-            batchFilter = '';
-            category = 'ALL';
-            rating = 'ALL';
-            ratingStatus = 'ALL';
-            scoreFilter = emptyScoreFilter();
-            tagFilter = [];
-            timeRange = 'ALL';
-            collectedRange = [];
-            favoritesOnly = false;
-          "
-        >
-          重置筛选
+        <Button v-if="serverMode" :aria-expanded="advanced" @click="advanced = !advanced">
+          {{ advanced ? '收起筛选' : '更多筛选与工具' }}{{ hiddenFilters ? `（${hiddenFilters}）` : '' }}
         </Button>
+        <Button @click="resetKeywords()">重置筛选</Button>
+        <div v-if="serverMode" class="kw-view">
+          <button :aria-pressed="!detailed" @click="detailed = false">核心指标</button>
+          <button :aria-pressed="detailed" @click="detailed = true">完整指标</button>
+        </div>
       </div>
-      <div class="keyword-list-controls">
+      <div v-show="advanced" class="keyword-list-controls">
         <ScoreRangeFilter v-model="scoreFilter" label="关键词" />
         <CoreListControls v-model:period="corePeriod" kind="keywords" />
         <SavedKeywordViews :filters="viewFilters" @apply="applyView" />
@@ -1100,6 +1168,7 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
         v-if="selectedIds.length"
         class="hci-toolbar keyword-selection-actions"
       >
+        <Button v-if="!advanced" @click="advanced = true">批量工具</Button>
         <span class="hci-subtle">已勾选 {{ selectedIds.length }} 个（跨页保留）</span>
         <Button
           :disabled="!selectedIds.length || supplementSubmitting"
@@ -1178,7 +1247,7 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
               rows.length === 0
         "
         table-layout="fixed"
-        :scroll="{
+        :scroll="!detailed && narrow ? undefined : {
           x: displayColumns.reduce(
             (total, column) => total + (column.width || 0),
             32,
@@ -1218,6 +1287,22 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
               种子 {{ chineseText(record.seedTerm, record.seedTermZh) }}
               <span class="hci-subtle">{{ record.seedTerm }}</span>
             </p>
+            <p
+              v-if="record.source === '人工确认短语' && !record.metrics"
+              class="hci-subtle"
+            >
+              人工确认 · 待查量
+            </p>
+            <div v-if="!detailed && narrow" class="kw-mobile">
+              <span>{{ record.market }} · {{ record.assessment.grade || '待评级' }} · {{ record.assessment.score ?? '—' }} 分</span>
+              <span>月搜索量 {{ num(record.metrics?.market === record.market ? record.metrics.monthlySearchVolume : null) }}</span>
+              <RouterLink
+                v-if="record.batch" class="sel-link"
+                :to="{ path: '/concepts', query: { market: record.market, batch: record.batch } }"
+              >
+                {{ record.batch }}
+              </RouterLink>
+            </div>
           </template>
           <template v-else-if="column.key === 'market'">
             <Tag>{{ marketName(record.market) }}</Tag>
@@ -1225,7 +1310,14 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
           </template>
           <template v-else-if="column.key === 'batch'">
             <Tooltip v-if="record.batch" :title="record.batch">
-              <span class="keyword-batch">{{ record.batch }}</span>
+              <RouterLink
+                v-if="serverMode"
+                class="keyword-batch sel-link"
+                :to="{ path: '/concepts', query: { market: record.market, batch: record.batch } }"
+              >
+                {{ record.batch }}
+              </RouterLink>
+              <span v-else class="keyword-batch">{{ record.batch }}</span>
             </Tooltip>
             <span v-else class="hci-subtle">—</span>
           </template>
@@ -1327,6 +1419,7 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
             </Tooltip>
           </template>
           <template v-else-if="column.key === 'actions'">
+            <button v-if="serverMode" class="sel-link kw-verify" @click="verifyKeyword(record as Keyword)">验证需求</button>
             <PublicContentLauncher
               :query="record.term"
               :market="record.market"

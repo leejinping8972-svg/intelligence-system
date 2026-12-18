@@ -9,8 +9,8 @@ import { useMediaQuery } from '@vueuse/core';
 import { Button, Dropdown, Menu, message, Tag } from 'ant-design-vue';
 
 import WorkspaceNavigation from '#/views/intelligence/components/WorkspaceNavigation.vue';
-
 import { state } from '#/views/intelligence/data';
+import { isSelectionPage } from '#/views/intelligence/navigation';
 import {
   launchPlatformLink,
   PlatformLinkError,
@@ -20,7 +20,8 @@ import { logout, serverMode, session } from '#/views/intelligence/session';
 
 const route = useRoute();
 const selection = computed(() =>
-  ['/concepts', '/opportunities', '/shortlist'].includes(route.path),
+  (serverMode && String(route.name).startsWith('Hci')) ||
+  isSelectionPage(route.path),
 );
 const router = useRouter();
 const platformLinkBusy = ref(false);
@@ -41,16 +42,16 @@ async function openPlatformLink(event: MouseEvent) {
   try {
     const target = await launchPlatformLink();
     if (userId && userId === session.user?.id) location.assign(target);
-  } catch (cause) {
+  } catch (error) {
     if (!userId || userId !== session.user?.id) return;
     if (
-      cause instanceof PlatformLinkError &&
-      cause.code === 'PEER_NOT_CONFIGURED'
+      error instanceof PlatformLinkError &&
+      error.code === 'PEER_NOT_CONFIGURED'
     ) {
       await router.push('/administration?platformLink=1');
     } else {
       message.error(
-        cause instanceof Error ? cause.message : '暂时无法进入 AI 平台',
+        error instanceof Error ? error.message : '暂时无法进入 AI 平台',
       );
     }
   } finally {

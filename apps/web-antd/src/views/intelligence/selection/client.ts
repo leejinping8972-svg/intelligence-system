@@ -54,6 +54,7 @@ export interface Lookup {
   truncated: boolean;
 }
 export interface Concept {
+  historical?: boolean;
   batch: string;
   records: Word[];
   origin?: {
@@ -114,7 +115,7 @@ export const finished = (p: Probe) =>
 export const scopeId = (market: Market) =>
   `selection:${String(session.user?.id || 'local')}:${market}`;
 const blank = (): Board => ({ pins: [], decisions: [], revision: 0 });
-function createContext(market: Ref<Market>) {
+function createContext(market: Ref<Market>, active: Ref<boolean>) {
   const detail = ref<string>();
   const openProduct = (id: string) => {
     detail.value = id;
@@ -146,11 +147,14 @@ function createContext(market: Ref<Market>) {
     }
   }
   watch(
-    () => [market.value, session.user?.id] as const,
+    [market, () => session.user?.id, active],
     () => {
       detail.value = undefined;
+      revision++;
       board.value = blank();
-      void load();
+      boardError.value = '';
+      boardBusy.value = false;
+      if (active.value) void load();
     },
     { immediate: true },
   );
@@ -198,8 +202,8 @@ function createContext(market: Ref<Market>) {
 }
 type Context = ReturnType<typeof createContext>;
 const scope: InjectionKey<Context> = Symbol('selection');
-export function provideSelection(market: Ref<Market>) {
-  const context = createContext(market);
+export function provideSelection(market: Ref<Market>, active: Ref<boolean>) {
+  const context = createContext(market, active);
   provide(scope, context);
   return context;
 }

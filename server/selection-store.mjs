@@ -11,6 +11,7 @@ import { submitKeywordJob } from './keyword-submit.mjs';
 import { classifyKeyword } from './model.js';
 import { createBoard } from './selection-board.mjs';
 import { selectionCatalog } from './selection-catalog.mjs';
+import { historicalGroups } from './selection-history.mjs';
 import { selectionOriginKey as originKey } from './selection-links.mjs';
 import {
   combineMatches,
@@ -102,7 +103,7 @@ function inspectJob(job, owner, market) {
   };
 }
 const terminal = (status) =>
-  ['cancelled', 'completed', 'partial'].includes(status);
+  ['cancelled', 'completed', 'failed', 'partial'].includes(status);
 
 export function createSelectionStore({
   pool,
@@ -318,8 +319,23 @@ export function createSelectionStore({
       !current.tasks.some(
         (t) => t.batch === batch && t.markets.includes(market),
       )
-    )
-      throw new Error('概念已变更或不属于当前市场，请刷新后选择');
+    ) {
+      const history = await historicalGroups(
+        pool,
+        sql,
+        market,
+        new Set([batch]),
+      );
+      const group = history.get(batch);
+      if (!group) throw new Error('概念已变更或不属于当前市场，请刷新后选择');
+      const records = await keywordsById(pool, market, group.ids);
+      return {
+        batch,
+        market,
+        historical: true,
+        records: combineMatches(records, market),
+      };
+    }
     const selection = await conceptKeywordManagement.action({
       action: 'server_concept_task_keywords',
       batch,
@@ -361,6 +377,16 @@ export function createSelectionStore({
     )
       throw new Error('请填写 1 至 100 字的有效概念名称');
     const terms = termsOf(input.terms, 32);
+    // Only explicitly confirmed seed text can be imported without evidence.
+    // The client never supplies the source, timestamps or metrics.
+    const manual = new Set(
+      termsOf(input.manualTerms ?? [], 3, true).map((term) =>
+        keywordIdentity(term),
+      ),
+    );
+    const selected = new Set(terms.map((term) => keywordIdentity(term)));
+    if ([...manual].some((key) => !selected.has(key)))
+      throw new Error('待验证短语必须在确认清单内');
     const ids = names(input.keywordIds || []);
     const jobs = names(input.jobs || []);
     if (jobs.length > 12) throw new Error('当前验证任务过多，请缩小范围');
@@ -394,9 +420,21 @@ export function createSelectionStore({
       const matches = new Map(
         combineMatches(verified, market).map((row) => [row.key, row]),
       );
-      const records = terms.map((term) => matches.get(keywordIdentity(term)));
+      const records = terms.map((term) => {
+        const key = keywordIdentity(term);
+        const match = matches.get(key);
+        if (match || !manual.has(key)) return match;
+        return {
+          key,
+          term,
+          market,
+          dataNature: 'imported',
+          source: '人工确认短语',
+          paths: ['人工确认短语 · 建立时未查量'],
+        };
+      });
       if (records.some((r) => !r))
-        throw new Error('请选择有词库或已完成查询记录的词，手工词请先查量');
+        throw new Error('请选择已有记录的关键词，或明确确认要保存的待验证短语');
       await c.query('BEGIN');
       started = true;
       const at = new Date().toISOString();
@@ -409,6 +447,13 @@ export function createSelectionStore({
       const settings = await read(c, BATCH_SETTINGS, true);
       if (canonicalBatch(batch, settings.aliases) !== batch)
         throw new Error('这个名称已合并至其他概念');
+      // A historical group can be visible before either the monitor or the
+      // registry knows it. A new concept must never take over its name.
+      const labels = await c.query(
+        `SELECT DISTINCT ${conceptKeywordField(sql, 'batch')} AS batch FROM research_keywords r`,
+      );
+      if (labels.rows.some((row) => canonicalBatch(row.batch, settings.aliases) === batch))
+        throw new Error('历史任务已使用此名称，请在概念库打开原任务或换一个名称');
       if (productId) {
         const product = await read(c, `business:products:${productId}`, true);
         if (

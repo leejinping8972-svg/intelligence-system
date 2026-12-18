@@ -31,7 +31,8 @@ const {
   all,
   active,
   included,
-  eligible,
+  manual,
+  stopped,
   jobs,
   terms,
   checked,
@@ -73,15 +74,21 @@ const visible = computed(() =>
     })
     .slice(0, limit.value),
 );
-const suggestions = computed(() =>
-  props.lead.finding ? props.lead.seeds : [],
-);
+const suggestions = computed(() => props.lead.seeds);
 const errors = computed(() => [
   ...new Set(jobs.value.flatMap((j) => j.failures)),
 ]);
-const incomplete = computed(() =>
-  jobs.value.some((j) => j.blocked || j.unknown),
-);
+const saveHint = computed(() => {
+  if (active.value) return '正在查询，完成后可建立概念';
+  if (restoreFailed.value) return '请先刷新任务状态';
+  if (lookupBusy.value) return '正在匹配同市场词库…';
+  if (!lookupKey.value || showChange.value) return '请先匹配当前搜索词';
+  if (included.value.length === 0) return '请至少勾选一个关键词';
+  if (included.value.length > 32) return '最多关联 32 个词，请缩小勾选范围';
+  if (manual.value.length > 0)
+    return `可将 ${manual.value.length} 个短语按待验证保存，无需再次查量。`;
+  return '建立概念不会触发采集，已有结果随任务保留。';
+});
 const channels = computed(() => [
   { key: 'google_autocomplete', label: 'Google 联想' },
   ...(props.lead.market === 'VN'
@@ -148,14 +155,17 @@ const titles = {
             <small>最多 3 个</small>
           </div>
           <div v-if="suggestions.length > 1" class="sel-suggestions">
-            <small>成分与原文中的剂型</small>
+            <small>选一个短语重新匹配词库</small>
             <button
               v-for="seed in suggestions"
               :key="seed"
               class="sel-btn"
               :class="{ chosen: seed === draft.scope }"
               :disabled="locked"
-              @click="chooseTerm(seed)"
+              @click="
+                chooseTerm(seed);
+                lookup();
+              "
             >
               {{ seed }}
             </button>
@@ -195,7 +205,11 @@ const titles = {
                 v-model="draft.sources"
                 type="checkbox"
                 :value="c.key"
-                :disabled="locked || (c.key === 'semrush' && !semrush)"
+                :disabled="
+                  locked ||
+                  (c.key === 'semrush' &&
+                    (!semrush || (!!stopped && !draft.sources.includes(c.key))))
+                "
               />{{ c.label
               }}<small v-if="c.key === 'semrush'">使用额度</small></label>
           </div>
@@ -229,7 +243,8 @@ const titles = {
           <div class="sel-between">
             <button class="sel-link" :disabled="locked" @click="chooseByScope">
               <SlidersHorizontal :size="14" />按当前范围重新勾选
-</button><button
+            </button>
+            <button
               class="sel-link"
               v-if="included.length"
               :disabled="locked"
@@ -241,16 +256,28 @@ const titles = {
           <label class="sel-checkbox"><input
               v-model="refresh"
               type="checkbox"
-              :disabled="!semrush || locked"
+              :disabled="!semrush || locked || !!stopped"
             />更新已选词，跳过 30 天缓存</label>
           <button
             class="sel-btn full"
-            :disabled="locked || !semrush || lookupBusy || !toMeasure.length"
+            :disabled="
+              locked ||
+              !!stopped ||
+              !semrush ||
+              lookupBusy ||
+              showChange ||
+              !toMeasure.length
+            "
             @click="ask('measure')"
           >
             查搜索量和趋势（{{ toMeasure.length }}）
           </button>
-          <p class="sel-hint">单次上限 16 词。默认仅查询缺失或不可比的数据。</p>
+          <p v-if="stopped" class="sel-hint">
+            已暂停 Semrush 请求。核实用量后如需再查，可重新验证。
+          </p>
+          <p v-else class="sel-hint">
+            单次上限 16 词。默认仅查询缺失或不可比的数据。
+          </p>
         </section>
         <div class="sel-results">
           <DemandBlock compact :words="included" :market="lead.market" />
@@ -262,8 +289,9 @@ const titles = {
             {{ active.records.length }} 个词。可关闭后从原线索继续。
           </div>
           <div v-if="jobs.length && !active" class="sel-job">
-            <Check :size="15" /> {{ jobs.filter(finished).length }} 次查询已结束
-            · 复用缓存 {{ jobs.reduce((a, j) => a + j.cached, 0) }} 次
+            <CircleAlert v-if="stopped" :size="15" /><Check v-else :size="15" />
+            {{ jobs.filter(finished).length }} 次任务已结束 · 复用缓存
+            {{ jobs.reduce((a, j) => a + j.cached, 0) }} 次
             <span v-if="jobs.some((j) => j.units)">
               · 已知
               {{ num(jobs.reduce((a, j) => a + j.units, 0)) }} units</span>
@@ -271,9 +299,24 @@ const titles = {
               重新验证
             </button>
           </div>
-          <details v-if="errors.length" :open="incomplete" class="sel-warn">
+          <div v-if="stopped" class="sel-warn sel-recovery" role="alert">
+            <strong>查询中断{{ stopped.unknown ? '，用量待核实' : '' }}</strong>
+            <p>
+              已保留返回的词。可改选下方候选词，或直接把当前短语保存为待验证词。不会自动重试。
+            </p>
+            <RouterLink
+              class="sel-link"
+              :to="{
+                path: '/monitor',
+                query: { tab: 'tasks', job: stopped.id, market: lead.market },
+              }"
+            >
+              查看异常任务 <ArrowRight :size="13" />
+            </RouterLink>
+          </div>
+          <details v-if="errors.length" :open="!!stopped" class="sel-warn">
             <summary>
-              {{ incomplete ? '请求异常，已停止后续查询' : '部分数据待补' }} ·
+              {{ stopped ? '中断原因' : '部分数据待补' }} ·
               {{ errors.length }} 条说明
             </summary>
             <p v-for="e in errors" :key="e">{{ e }}</p>
@@ -324,14 +367,6 @@ const titles = {
             </button>
           </div>
           <p v-else class="sel-hint">尚未获得相关词，请先填写有效的种子词。</p>
-          <p v-if="included.length !== eligible.length" class="sel-hint">
-            有
-            {{ included.length - eligible.length }}
-            个短语尚无查询记录，暂不关联。可先查量或取消勾选。
-          </p>
-          <p v-if="eligible.length > 32" class="sel-fail">
-            建概念时一次最多关联 32 个词，请缩小范围。
-          </p>
           <p
             v-if="demand.sufficient && demand.valid.length < included.length"
             class="sel-hint"
@@ -352,7 +387,8 @@ const titles = {
             @click="refreshStatus"
           >
             刷新任务状态
-</button><button
+          </button>
+          <button
             v-if="restoreFailed"
             class="sel-link"
             @click="phase = 'clear'"
@@ -361,8 +397,7 @@ const titles = {
           </button>
         </div>
         <div class="sel-dialog-foot">
-          <span><Info :size="15" />
-            仅在确认后创建概念，已查询的结果随任务保留。</span>
+          <span><Info :size="15" /> {{ saveHint }}</span>
           <button class="sel-btn" :disabled="busy" @click="emit('close')">
             稍后再看
           </button>
@@ -371,9 +406,10 @@ const titles = {
             :disabled="
               locked ||
               lookupBusy ||
+              !lookupKey ||
               showChange ||
-              !eligible.length ||
-              eligible.length > 32
+              !included.length ||
+              included.length > 32
             "
             @click="phase = 'save'"
           >
@@ -410,20 +446,25 @@ const titles = {
         /></label>
         <p>
           {{ marketName(lead.market) }} · 关联
-          {{ eligible.length }} 个已查询或已入库词，其中
+          {{ included.length }} 个关键词，其中
           {{ demand.valid.length }} 个词有可比数据。{{
             !demand.sufficient ? '当前数据不足以判断整体涨跌，可继续研究。' : ''
           }}
         </p>
         <p class="sel-term-list">
-          {{ eligible.map((w) => w.term).join('、') }}
+          {{ included.map((w) => w.term).join('、') }}
         </p>
+        <div v-if="manual.length" class="sel-warn">
+          <strong>以下短语将作为人工确认词存入共享词库</strong>
+          <p>{{ manual.map((w) => w.term).join('、') }}</p>
+          缺少搜索指标，标记为待验证，不计入需求曲线。
+        </div>
         <label v-if="lead.product" class="sel-checkbox"><input type="checkbox" v-model="associate" />
           将来源商品与首个确认词关联，供竞品研究使用</label>
         <p>保留既有关键词的原任务和人工判断。此操作不启用新的定时采集。</p>
       </template>
       <p v-else-if="phase === 'clear'">
-        清除此线索在当前浏览器中的验证草稿，保留任务记录和已建立的概念。
+        清除本次候选词和勾选，保留后台任务记录和已建立的概念。重新匹配仅查词库。如有用量未知的请求，请先核对任务记录，避免重复付费。
       </p>
       <template v-else>
         <p v-if="phase === 'expand'">

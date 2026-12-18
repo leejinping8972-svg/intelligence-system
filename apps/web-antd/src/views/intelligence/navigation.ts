@@ -21,14 +21,18 @@ export const workspaceSections: { title?: string; links: WorkspaceLink[] }[] = [
     { title: '设置', path: '/settings', icon: 'lucide:settings-2', admin: true },
   ] },
 ];
+export function isSelectionPage(path: string) {
+  return ['/concepts', '/opportunities', '/shortlist'].includes(path);
+}
+
 export function workspaceActivePath(path: string, _tab?: unknown) {
   if (['/research', '/selected-keywords', '/trends'].includes(path)) return '/research';
   if (['/ingredient-research', '/opportunity-statistics', '/radar'].includes(path)) return '/radar';
   if (path.startsWith('/consumer-insights')) return '/consumer-insights';
   if (path === '/reviews') return '/overview';
   if (path === '/monitor') return '/monitor';
-  if (['/ads', '/advertisers', '/ad-reports'].includes(path)) return '/ads';
-  if (['/settings', '/ai-config', '/administration', '/imports', '/releases', '/workspace-settings'].includes(path)) return '/settings';
+  if (['/ad-reports', '/ads', '/advertisers'].includes(path)) return '/ads';
+  if (['/administration', '/ai-config', '/imports', '/releases', '/settings', '/workspace-settings'].includes(path)) return '/settings';
   return path;
 }
 export function workspaceTabs(path: string, admin: boolean): WorkspaceLink[] {

@@ -905,8 +905,9 @@ export function createWorkspaceReads({
     equals('market', 'market');
     // Historical imports may already contain both spellings. Keep one
     // deterministic winner in list results until those source rows are
-    // explicitly repaired, so pagination and totals cannot expose a duplicate.
-    if (collection === 'keywords' && !input.keywordId) {
+    // explicitly repaired. An exact ID or a concept drill-down must show the
+    // actual assigned rows, even when a spelling wins in a different concept.
+    if (collection === 'keywords' && !input.keywordId && !input.conceptBatch) {
       clauses.push(keywordListWinners(sql, input.market && input.market !== 'ALL' ? '$2' : ''));
     }
     const conceptCondition = pending
@@ -951,7 +952,8 @@ export function createWorkspaceReads({
       if (input.siteLinked === 'linked') clauses.push("r.site_id<>''");
       if (input.siteLinked === 'unlinked') clauses.push("COALESCE(r.site_id,'')=''");
     }
-    if (input.rating === 'UNRATED') clauses.push("r.grade=''");
+    if (input.rating === 'UNRATED') clauses.push("(r.grade IS NULL OR r.grade='')");
+    else if (collection === 'keywords' && input.rating === 'PRIORITY') clauses.push("r.grade IN ('A','B')");
     else equals('rating', 'grade');
     if (input.status && input.status !== 'ALL') {
       if (collection === 'keywords') equals('status', 'collection_status');
@@ -1084,7 +1086,7 @@ export function createWorkspaceReads({
     return keywordSummaryCache.get(key);
   }
   async function list(input) {
-    const pending = await pendingSelection(pool, input);
+    const pending = await pendingSelection(pool, input, sql);
     const query = filter(input, pending);
     const keywordSummary = query.collection === 'keywords'
       ? filter({ collection: 'keywords', market: input.market || 'ALL' })
@@ -1247,7 +1249,7 @@ export function createWorkspaceReads({
     return { facets: result };
   }
   async function selection(input) {
-    const query = filter(input, await pendingSelection(pool, input));
+    const query = filter(input, await pendingSelection(pool, input, sql));
     const rows = (
       await pool.query(
         `SELECT id,payload FROM workspace_read_rows r WHERE ${query.where} ORDER BY r.id LIMIT 10001`,

@@ -3,13 +3,10 @@ import { computed, defineAsyncComponent, h, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { Alert, Button, Select, Tag } from 'ant-design-vue';
-import { serverMode } from './session';
-import { useOverviewSnapshot } from './workspace-queries';
 
 import { productDiscoveryDay, shanghaiDay } from '../../../../../server/collection-time.mjs';
 import { inNewProductPool } from '../../../../../server/product-pool-domain.mjs';
 import { trendOption } from './charts';
-import ConceptMonitorDashboard from './components/ConceptMonitorDashboard.vue';
 import CollectionTime from './components/CollectionTime.vue';
 import NewResearchDialog from './components/NewResearchDialog.vue';
 import PageHeader from './components/PageHeader.vue';
@@ -23,6 +20,9 @@ import {
   pendingReviews,
   state,
 } from './data';
+import ConceptBrief from './selection/ConceptBrief.vue';
+import { serverMode } from './session';
+import { useOverviewSnapshot } from './workspace-queries';
 const Chart = defineAsyncComponent({
   loader: () => import('./components/Chart.vue'),
   delay: 0,
@@ -49,7 +49,9 @@ const stats = computed(() => [
     title: '今日新品发现',
     value: serverMode ? overview.snapshot.value?.todayNewProducts?.count ?? '—' : filteredProducts.value.filter(p => inNewProductPool(p) && productDiscoveryDay(p) === today.value).length,
     note: '北京时间今日首次发现且已入池', icon: '✦',
-    route: { path: '/products', query: { pool: 'pool', discoveredOn: today.value } },
+    route: serverMode && state.market !== 'ALL'
+      ? { path: '/opportunities', query: { market: state.market, discoveredOn: today.value } }
+      : { path: '/products', query: { pool: 'pool', discoveredOn: today.value } },
   },
   {
     title: '独立站监控异常',
@@ -60,9 +62,9 @@ const stats = computed(() => [
   {
     title: '在研关键词',
     value: count('keywords'),
-    note: '按国家保留独立观察',
+    note: '按市场统计，研究列表合并重复词形',
     icon: '⌕',
-    route: '/research',
+    route: { path: '/research', query: { market: state.market } },
   },
   {
     title: '竞品独立站',
@@ -146,7 +148,10 @@ const mapOptions = computed(() => ({
 }));
 function selectMarket(name: string) {
   const m = markets.find((m) => m.name === name || m.english === name);
-  if (m) state.market = m.code;
+  const market = name === 'ALL' ? 'ALL' : m?.code;
+  if (!market) return;
+  if (serverMode) void router.replace({ query: { market } });
+  else state.market = market;
 }
 </script>
 <template>
@@ -191,7 +196,7 @@ function selectMarket(name: string) {
         <div class="hci-stat-foot">{{ s.note }}</div>
       </button>
     </div>
-    <ConceptMonitorDashboard />
+    <ConceptBrief v-if="serverMode" />
     <WeeklySummaryDashboard />
     <div class="hci-two-col">
       <section class="hci-panel">
@@ -200,7 +205,7 @@ function selectMarket(name: string) {
             <h2>市场版图</h2>
             <p>首批覆盖 3 个市场 · 点击地图切换国家</p>
           </div>
-          <button class="hci-link" @click="state.market = 'ALL'">
+          <button class="hci-link" @click="selectMarket('ALL')">
             查看全部
           </button>
         </div>
@@ -222,7 +227,7 @@ function selectMarket(name: string) {
           :key="m.code"
           class="hci-market-row"
           style="width: 100%; text-align: left"
-          @click="state.market = m.code"
+          @click="selectMarket(m.name)"
         >
           <span class="hci-market-code">{{ m.code }}</span>
           <div class="hci-market-detail">

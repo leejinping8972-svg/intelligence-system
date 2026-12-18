@@ -16,7 +16,7 @@ const routes: RouteRecordRaw[] = [
     name: 'HciResearch',
     path: '/research',
     component: () => import('#/views/intelligence/research.vue'),
-    meta: { title: '关键词', icon: 'lucide:scan-search', order: 1 },
+    meta: { title: '关键词研究', icon: 'lucide:scan-search', order: 1 },
   },
   {
     name: 'HciTrends',

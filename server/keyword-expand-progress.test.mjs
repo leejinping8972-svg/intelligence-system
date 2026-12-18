@@ -8,6 +8,7 @@ import { taskOverview } from './task-overview.mjs';
 
 test('expansion progress uses discovery/Semrush counts instead of trend zeros', () => {
   const input = validateJob({
+    batch: '关键词研究',
     seeds: ['magnesium'],
     markets: ['US'],
     sources: ['google_autocomplete', 'semrush'],
@@ -56,6 +57,7 @@ test('expansion progress uses discovery/Semrush counts instead of trend zeros', 
 
 test('Semrush block stops metric loop without walking remaining keywords', async () => {
   const input = validateJob({
+    batch: '关键词研究',
     seeds: ['magnesium'],
     markets: ['US'],
     sources: ['semrush'],

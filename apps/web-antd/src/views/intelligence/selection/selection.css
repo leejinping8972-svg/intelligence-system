@@ -644,13 +644,6 @@ a.sel-btn:not(.primary):hover {
   grid-template-columns: minmax(0, 3.65fr) 1fr 1fr 1.2fr 1fr 118px;
 }
 
-.sel-grid.concept-row {
-  grid-template-columns: minmax(0, 2.5fr) minmax(
-      154px,
-      1.9fr
-    ) 1.25fr 1.2fr 1.1fr 92px;
-}
-
 .sel-catalog-trend {
   display: flex;
   gap: 12px;
@@ -1847,30 +1840,15 @@ button.sel-compare small {
     align-self: center;
   }
 
-  .sel-grid.prod-row,
-  .sel-grid.concept-row {
+  .sel-grid.prod-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: start;
   }
 
-  .sel-grid.concept-row .sel-catalog-trend {
-    grid-column: 1/-1;
-  }
-
-  .sel-grid.concept-row .sel-catalog-trend::before {
-    font-size: 12px;
-    color: var(--muted);
-    content: '近 3 个月';
-  }
-
-  .sel-grid.prod-row > .sel-actions,
-  .sel-grid.concept-row > .sel-link {
-    grid-column: 2/-1;
-    justify-self: end;
-  }
-
   .sel-grid.prod-row > .sel-actions {
+    grid-column: 2/-1;
     gap: 15px;
+    justify-self: end;
   }
 
   .sel-product-note {

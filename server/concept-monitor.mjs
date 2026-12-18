@@ -1,4 +1,6 @@
 import { BATCH_SETTINGS, batchRecord } from './collection-batch-domain.mjs';
+import { shanghaiDay } from './collection-time.mjs';
+import { conceptKeywordMembership } from './concept-keyword-management.mjs';
 import { conceptMemberKey } from './concept-members.mjs';
 import { conceptMonitorGroups } from './concept-monitor-domain.mjs';
 import {
@@ -6,8 +8,7 @@ import {
   conceptMonitorProjection,
 } from './concept-monitor-records.mjs';
 import { CONCEPT_TASKS, conceptTaskRows } from './concept-monitor-tasks.mjs';
-import { conceptKeywordMembership } from './concept-keyword-management.mjs';
-import { shanghaiDay } from './collection-time.mjs';
+import { historicalGroups } from './selection-history.mjs';
 import { weekStart } from './weekly-summary-domain.mjs';
 import { statisticsRefreshSchedule } from './workspace-statistics.mjs';
 
@@ -197,7 +198,7 @@ export function createConceptMonitor({ pool, sql, putDocument }) {
           'START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY',
         ),
       );
-      const market = ['US', 'MX', 'VN'].includes(input.market)
+      const market = ['MX', 'US', 'VN'].includes(input.market)
         ? input.market
         : 'ALL';
       const saved = await connection.query(
@@ -218,7 +219,7 @@ export function createConceptMonitor({ pool, sql, putDocument }) {
       ).rows[0]?.value;
       const persisted = saved.rows[0]?.value || null;
       const currentDay = shanghaiDay(Date.now());
-      const snapshot =
+      let snapshot =
         persisted ||
         (registry?.tasks?.some((task) => !task.hidden)
           ? {
@@ -242,18 +243,36 @@ export function createConceptMonitor({ pool, sql, putDocument }) {
         .slice(0, 100);
       const sort =
         numericSorts.has(input.sort) ||
-        ['batch', 'markets', 'collectedAt'].includes(input.sort)
+        ['batch', 'collectedAt', 'markets'].includes(input.sort)
           ? input.sort
           : 'collectedAt';
       const direction = input.order === 'ascend' ? 1 : -1;
-      const allRows = conceptTaskRows(
-        result?.rows.map((row) => row.payload) || [],
-        registry,
-        settings,
-        market,
-      )
+      let published = result?.rows.map((row) => row.payload) || [];
+      if (
+        published.length === 0 &&
+        (!persisted || persisted.indexing || persisted.total === 0)
+      ) {
+        const history = await historicalGroups(
+          connection,
+          sql,
+          market,
+          undefined,
+          { settings, registry },
+        );
+        published = [...history.values()].map(({ row }) => row);
+        if (published.length > 0) {
+          snapshot = {
+            ...snapshot,
+            indexing: true,
+            historical: true,
+            day: currentDay,
+            batchRevision: settings?.revision || 0,
+          };
+        }
+      }
+      const allRows = conceptTaskRows(published, registry, settings, market)
         .filter((row) => !search || row.batch.toLowerCase().includes(search))
-        .sort((a, b) => {
+        .toSorted((a, b) => {
           const left =
             sort === 'collectedAt'
               ? a.collectedAt || a.createdAt || ''
@@ -263,10 +282,10 @@ export function createConceptMonitor({ pool, sql, putDocument }) {
               ? b.collectedAt || b.createdAt || ''
               : b[sort];
           if (sort === 'collectedAt' && (!left || !right))
-            return !left === !right ? 0 : !left ? 1 : -1;
+            return Number(Boolean(right)) - Number(Boolean(left));
           return (
             (numericSorts.has(sort)
-              ? Number(left) - Number(right)
+              ? Number(left ?? -1) - Number(right ?? -1)
               : String(left).localeCompare(String(right))) * direction
           );
         });

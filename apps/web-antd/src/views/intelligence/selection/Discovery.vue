@@ -27,6 +27,7 @@ import { inNewProductPool } from '../../../../../../server/product-pool-domain.m
 import { cloudRequest } from '../cloud-workspace';
 import { marketName, state } from '../data';
 import { serverMode } from '../session';
+import { useOverviewSnapshot } from '../workspace-queries';
 import { errorText, list, savedProducts, useSelection } from './client';
 import DecisionDialog from './DecisionDialog.vue';
 import { cash, num, tone } from './demand';
@@ -47,6 +48,20 @@ const tabs = [
 const tab = computed(() => {
   const mode = route.query.source;
   return mode === 'ingredients' || mode === 'saved' ? mode : 'pool';
+});
+const {
+  snapshot,
+  indexing,
+  error: snapshotError,
+  reload,
+} = useOverviewSnapshot();
+const discoveredOn = computed(() => {
+  const day = route.query.discoveredOn;
+  return tab.value === 'pool' &&
+    typeof day === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(day)
+    ? day
+    : undefined;
 });
 const page = ref(1);
 const pageSize = 20;
@@ -175,6 +190,7 @@ async function load() {
         market.value,
         {
           productPool: 'pool',
+          discoveredOn: discoveredOn.value,
           newProductType: type.value,
           search: search.value,
           page: page.value,
@@ -300,7 +316,7 @@ watch(
   },
 );
 watch(
-  tab,
+  [tab, discoveredOn],
   () => {
     clearTimeout(timer);
     q.value = '';
@@ -359,7 +375,7 @@ watch(
         if (!found) {
           const history = await cloudRequest<{
             ingredients: IngredientFinding[];
-          }>('server_discovery_snapshot',{}, {signal});
+          }>('server_discovery_snapshot', {}, { signal });
           if (signal.aborted) return;
           found = history.ingredients.find(
             (f) => f.id === id && f.market === market.value,
@@ -410,6 +426,39 @@ onUnmounted(() => {
       </button>
     </div>
   </div>
+  <nav v-if="serverMode" class="sel-metrics" aria-label="市场情报">
+    <RouterLink
+      :class="{
+        active:
+          discoveredOn && discoveredOn === snapshot?.todayNewProducts?.day,
+      }"
+      :to="{
+        path: '/opportunities',
+        query: {
+          market,
+          source: 'pool',
+          discoveredOn: snapshot?.todayNewProducts?.day,
+        },
+      }"
+    >
+      <span>今日新品发现</span><b>{{ num(snapshot?.todayNewProducts?.count) }}</b><small>北京时间 · 查看新品池</small>
+    </RouterLink>
+    <RouterLink :to="{ path: '/research', query: { market } }">
+      <span>在研关键词</span><b>{{ num(snapshot?.counts.keywords) }}</b><small>按记录统计 · 研究列表合并重复词形</small>
+    </RouterLink>
+    <RouterLink :to="{ path: '/products', query: { market } }">
+      <span>已发现商品</span><b>{{ num(snapshot?.counts.products) }}</b><small>查看全部商品</small>
+    </RouterLink>
+    <RouterLink :to="{ path: '/concepts', query: { market } }">
+      <span>概念监控</span><b class="sel-metric-label">查看概念库 <ChevronRight :size="17" /></b><small>关键词、商品、广告与独立站</small>
+    </RouterLink>
+  </nav>
+  <div v-if="snapshotError" class="sel-warn" role="alert">
+    情报汇总暂不可用 <button class="sel-link" @click="reload">重试</button>
+  </div>
+  <p v-else-if="indexing" class="sel-hint">
+    情报汇总更新中，当前显示最近一次可用数据。
+  </p>
   <div class="sel-subhead">
     <nav class="sel-tabs" aria-label="发现来源">
       <RouterLink
@@ -429,12 +478,21 @@ onUnmounted(() => {
       class="sel-link"
       :to="
         pool
-          ? { path: '/products', query: { market, pool: 'pool' } }
+          ? { path: '/products', query: { market, pool: 'pool', discoveredOn } }
           : { path: '/ingredient-research', query: { market } }
       "
     >
       {{ pool ? '完整新品池' : '完整周报' }} <ChevronRight :size="14" />
     </RouterLink>
+  </div>
+  <div v-if="discoveredOn" class="sel-note sel-between">
+    首次发现于 {{ discoveredOn }}（北京时间）
+    <RouterLink
+      class="sel-link"
+      :to="{ path: '/opportunities', query: { market } }"
+      >
+查看全部入池商品
+</RouterLink>
   </div>
   <Alert
     v-if="loadError"

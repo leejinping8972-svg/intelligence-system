@@ -20,7 +20,7 @@ const props = withDefaults(
     showSyncStatus?: boolean;
     mode?: 'legacy' | 'monitor' | 'paged' | 'tasks';
   }>(),
-  { showMarket: true, showSyncStatus: true },
+  { mode: undefined, showMarket: true, showSyncStatus: true },
 );
 const route = useRoute();
 const tabs = computed(() =>
@@ -29,29 +29,15 @@ const tabs = computed(() =>
 watch(
   () => [route.path, props.mode] as const,
   ([path, mode]) => {
-    const page = path.split('/').filter(Boolean).at(-1);
-    setWorkspaceReadMode(
-      mode ||
-        (page === 'monitor'
-          ? 'tasks'
-          : [
-                'ads',
-                'advertisers',
-                'ad-reports',
-                'opportunity-statistics',
-                'overview',
-                'products',
-                'radar',
-                'research',
-                'selected-keywords',
-                'settings',
-                'workspace-settings',
-                'sites',
-                'trends',
-              ].includes(page || '')
-            ? 'paged'
-            : 'legacy'),
-    );
+    const page = path.split('/').findLast(Boolean) || '';
+    const paged = [
+      'ad-reports', 'ads', 'advertisers', 'opportunity-statistics', 'overview',
+      'products', 'radar', 'research', 'selected-keywords', 'settings', 'sites',
+      'trends', 'workspace-settings',
+    ].includes(page);
+    if (mode) setWorkspaceReadMode(mode);
+    else if (page === 'monitor') setWorkspaceReadMode('tasks');
+    else setWorkspaceReadMode(paged ? 'paged' : 'legacy');
     startCloudSync();
   },
   { immediate: true },
@@ -61,7 +47,7 @@ watch(
   <div class="hci-page-head">
     <div class="hci-page-scope">
       <h1>{{ title }}</h1>
-      <MarketSwitcher v-if="showMarket !== false" />
+      <MarketSwitcher v-if="!serverMode && showMarket !== false" />
     </div>
     <div class="hci-head-actions">
       <slot></slot>
@@ -100,11 +86,12 @@ watch(
       :key="tab.path"
       :to="{
         path: tab.path,
-        query: route.query.market ? { market: route.query.market } : {},
+        query: serverMode || route.query.market ? { market: state.market } : {},
       }"
       :class="{ 'is-active': route.path === tab.path }"
-      >{{ tab.title }}</RouterLink
     >
+      {{ tab.title }}
+    </RouterLink>
     <div v-if="$slots['tabs-extra']" class="workspace-tab-extra">
       <slot name="tabs-extra"></slot>
     </div>
@@ -118,8 +105,8 @@ watch(
   align-items: center;
   justify-content: flex-end;
   margin-left: auto;
-  color: var(--hci-muted);
   font-size: 12px;
+  color: var(--hci-muted);
   text-align: right;
 }
 </style>

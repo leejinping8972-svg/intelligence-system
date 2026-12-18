@@ -6,6 +6,7 @@ import {
   canonicalBatch,
 } from './collection-batch-domain.mjs';
 import { conceptMemberKey } from './concept-members.mjs';
+import { historicalGroups } from './selection-history.mjs';
 
 export const selectionOriginKey = (market, batch) =>
   `selection:origin:${market}:${createHash('sha256')
@@ -13,9 +14,9 @@ export const selectionOriginKey = (market, batch) =>
     .digest('hex')}`;
 
 // A saved concept can be opened hours before its first scheduled membership
-// snapshot. Only bridge this gap for a verified, single-market selection.
-// Never populate daily/weekly counts, rewrite read models, or use client IDs.
-export async function pendingSelection(pool, input) {
+// snapshot. Use its confirmed single-market IDs or the same historical links
+// as the concept library. Never infer daily/weekly counts or accept client IDs.
+export async function pendingSelection(pool, input, sql) {
   const { market, collection, conceptDay, conceptWeek } = input;
   const name = batchName(input.conceptBatch);
   if (
@@ -23,21 +24,26 @@ export async function pendingSelection(pool, input) {
     name.length > 100 ||
     conceptDay ||
     conceptWeek ||
-    !['MX', 'US', 'VN'].includes(market) ||
+    !['ALL', 'MX', 'US', 'VN'].includes(market) ||
     !['ads', 'keywords', 'products', 'sites'].includes(collection)
   )
     return;
+  // Do not deserialize large membership snapshots just to test for existence.
+  const member = conceptMemberKey(market, name, collection);
   const result = await pool.query(
-    'SELECT o.value AS origin,b.value AS settings FROM workspace_documents o JOIN workspace_documents b ON b.name=$2 WHERE o.name=$1 AND NOT EXISTS(SELECT 1 FROM workspace_documents d WHERE d.name=$3)',
-    [
-      selectionOriginKey(market, name),
-      BATCH_SETTINGS,
-      conceptMemberKey(market, name, collection),
-    ],
+    'SELECT o.name,CASE WHEN o.name=$1 THEN o.value END AS origin,b.value AS settings FROM workspace_documents o LEFT JOIN workspace_documents b ON o.name=$1 AND b.name=$2 WHERE o.name IN ($1,$3)',
+    [selectionOriginKey(market, name), BATCH_SETTINGS, member],
   );
+  if (result.rows.some((row) => row.name === member)) return;
   const { origin, settings } = result.rows[0] || {};
+  if (!origin) {
+    if (market === 'ALL' && collection !== 'keywords') return;
+    const groups = await historicalGroups(pool, sql, market, new Set([name]));
+    const group = groups.get(name);
+    if (group) return { ids: group.ids, productId: '' };
+    return;
+  }
   if (
-    !origin ||
     origin.batch !== name ||
     origin.market !== market ||
     canonicalBatch(name, settings?.aliases) !== name

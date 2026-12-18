@@ -1,6 +1,7 @@
 import { BATCH_SETTINGS, batchName } from './collection-batch-domain.mjs';
 import { conceptKeywordMembership } from './concept-keyword-management.mjs';
 import { conceptMemberKey } from './concept-members.mjs';
+import { historicalGroups } from './selection-history.mjs';
 import { matchingMetrics } from './selection-probe.mjs';
 
 const budget = 2048;
@@ -46,13 +47,10 @@ export async function selectionCatalog({
   const available = new Set(
     current.tasks.filter((t) => t.markets.includes(market)).map((t) => t.batch),
   );
-  const entries = requested
-    .filter((n) => available.has(n))
-    .map((batch) => ({
-      batch,
-      key: conceptMemberKey(market, batch, 'keywords'),
-    }));
-  if (entries.length === 0) return { groups: [] };
+  const entries = requested.map((batch) => ({
+    batch,
+    key: conceptMemberKey(market, batch, 'keywords'),
+  }));
   const keys = entries.map((t) => t.key);
   const ids = sql("value->'ids'", "JSON_EXTRACT(value,'$.ids')");
   const length = sql('jsonb_array_length', 'JSON_LENGTH');
@@ -70,21 +68,31 @@ export async function selectionCatalog({
     }),
   );
   const overrides = conceptKeywordMembership(settings || {});
+  const missing = new Set(
+    entries.filter(({ key }) => !snapshot.has(key)).map(({ batch }) => batch),
+  );
+  const history =
+    missing.size > 0
+      ? await historicalGroups(pool, sql, market, missing)
+      : new Map();
   const needed = new Set();
-  const plans = entries.map(({ batch, key }) => {
-    const projected = snapshot.get(key);
-    const override = overrides.get(batch);
-    if (projected === null || (!projected && !override))
-      return { batch, reason: projected === null ? '请打开详情' : '待汇总' };
-    const members = new Set(projected || []);
-    for (const id of override?.addIds || []) members.add(id);
-    for (const id of override?.removeIds || []) members.delete(id);
-    const add = [...members].filter((id) => !needed.has(id));
-    if (needed.size + add.length > budget)
-      return { batch, reason: '请打开详情' };
-    for (const id of add) needed.add(id);
-    return { batch, ids: [...members], published: !!projected };
-  });
+  const plans = entries
+    .filter(({ batch }) => available.has(batch) || history.has(batch))
+    .map(({ batch, key }) => {
+      const projected = snapshot.get(key);
+      const override = overrides.get(batch);
+      const previous = history.get(batch);
+      if (projected === null || (!projected && !override && !previous))
+        return { batch, reason: projected === null ? '请打开详情' : '待汇总' };
+      const members = new Set(projected || previous?.ids || []);
+      for (const id of override?.addIds || []) members.add(id);
+      for (const id of override?.removeIds || []) members.delete(id);
+      const add = [...members].filter((id) => !needed.has(id));
+      if (needed.size + add.length > budget)
+        return { batch, reason: '请打开详情' };
+      for (const id of add) needed.add(id);
+      return { batch, ids: [...members], published: !!projected };
+    });
   const idsNeeded = [...needed];
   const records = new Map();
   // One compact indexed query per block, independent of the number of concepts.

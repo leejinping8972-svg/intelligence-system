@@ -255,9 +255,28 @@ function acceptResponse(input, item, response, cp) {
   );
 }
 
+function probeFailureReason(error) {
+  const message = String(error?.message || '');
+  if (/429|限流/.test(message)) return '来源限流，请核对额度后再查';
+  if (/401|403|权限|额度|过期|订阅/.test(message))
+    return '请检查数据源权限与额度';
+  if (/配置|密钥|解密/.test(message)) return '请检查数据源配置';
+  if (/未知|重复|unknown/i.test(message)) return '上次请求结果未知，未重复提交';
+  if (/不支持该国家/.test(message)) return '此报告不支持当前市场';
+  if (
+    error?.code === 'SEMRUSH_REPORT_FORMAT' ||
+    /报告格式|报告标识|数据行/.test(message)
+  )
+    return '报告格式异常，未取得可用数据';
+  if (/timeout|timed out|超时|fetch failed|网络|ECONN|ENOTFOUND/i.test(message))
+    return '连接超时或中断，未确认返回结果';
+  return '未收到完整结果，请查看任务记录';
+}
+
 // Temporary samples live only in this job checkpoint. The shared request journal
 // commits the response before we advance the cursor, including after a restart.
 export async function runProbe(job, io) {
+  // A stopped lookup can still be promoted using its verified partial results.
   const plan = probePlan(job.input);
   const cp = {
     index: 0,
@@ -294,14 +313,11 @@ export async function runProbe(job, io) {
     } catch (error) {
       if (await io.cancelled(job.id)) return finish('cancelled');
       // Never put provider payloads, account details or credentials in the UI.
-      let reason = '请求未完成，请核对任务记录';
-      if (/429|限流/.test(error.message)) reason = '来源限流';
-      else if (/401|403|权限|额度/.test(error.message))
-        reason = '请检查权限与额度';
+      const reason = probeFailureReason(error);
       cp.failures.push(`${item.seed} · ${item.source} · ${reason}`);
       if (
         item.source === 'semrush' ||
-        /未知|重复|unknown/i.test(error.message)
+        /未知|重复|unknown/i.test(error?.message || '')
       ) {
         if (item.source === 'semrush') cp.unknown++;
         cp.blocked = true;

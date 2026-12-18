@@ -1,5 +1,6 @@
-import { collectionRange } from './collection-time.mjs';
 import { createHash, randomUUID } from 'node:crypto';
+
+import { collectionRange } from './collection-time.mjs';
 
 function fail(message, status = 400) {
   throw Object.assign(new Error(message), { status });
@@ -19,7 +20,7 @@ function cleanFilters(value) {
   const market = textValue(value.market, 3);
   if (market !== 'ALL' && !/^[A-Z]{2,3}$/.test(market)) fail('市场无效');
   const score = value.score;
-  if (!score || typeof score !== 'object' || Object.keys(score).some(key => !['min', 'max', 'status'].includes(key))) fail('评分筛选无效');
+  if (!score || typeof score !== 'object' || Object.keys(score).some(key => !['max', 'min', 'status'].includes(key))) fail('评分筛选无效');
   for (const n of [score.min, score.max]) {
     if (n !== null && (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 100)) fail('评分范围无效');
   }
@@ -31,7 +32,7 @@ function cleanFilters(value) {
     ...(value.collectedFrom ? { collectedFrom: value.collectedFrom } : {}),
     ...(value.collectedTo ? { collectedTo: value.collectedTo } : {}),
     market, search: textValue(value.search, 300), batch: textValue(value.batch || '', 100), category: textValue(value.category),
-    rating: option(value.rating, ['ALL', 'UNRATED', 'A', 'B', 'C', 'D']),
+    rating: option(value.rating, ['ALL', 'UNRATED', 'PRIORITY', 'A', 'B', 'C', 'D']),
     ratingStatus: textValue(value.ratingStatus, 40),
     score: { min: score.min, max: score.max, status: option(score.status, ['all', 'scored', 'unscored']) },
     tags: [...new Set(value.tags.map(tag => textValue(tag)))],
@@ -53,7 +54,7 @@ export function createKeywordViewsAction({ pool }) {
       const { rows } = await pool.query('SELECT value,revision FROM workspace_documents WHERE name LIKE $1', [`${prefix}%`]);
       return { views: rows.map(row => ({ ...row.value, revision: Number(row.revision) })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
     }
-    if (!['server_keyword_views_save', 'server_keyword_views_delete'].includes(input.action)) fail('未知视图操作');
+    if (!['server_keyword_views_delete', 'server_keyword_views_save'].includes(input.action)) fail('未知视图操作');
     const id = input.id || randomUUID();
     if (typeof id !== 'string' || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) fail('视图标识无效');
     const key = `${prefix}${id}`;

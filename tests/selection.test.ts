@@ -186,6 +186,18 @@ describe('pre-concept evidence', () => {
     expect(inScope('creatine gummies vs capsules', lead.scope)).toBe(false);
     expect(inScope('creatine monohydrate gummies', lead.scope)).toBe(true);
   });
+  it('drops pack sizes and includes a shorter ingredient lookup when a complex is named', () => {
+    const lead = fromProduct({
+      id: 'product',
+      market: 'US',
+      ingredient: 'Urolithin A Complex',
+      title:
+        'Urolithin A Premium 6-in-1 Supplement 2275 mg, 180 Softgels, 3-Month Supply',
+    } as Product);
+    expect(lead.seeds).toEqual(['Urolithin A Complex softgels', 'Urolithin A']);
+    expect(lead.scope).toBe('Urolithin A Complex softgels');
+    expect(inScope('Urolithin A powder', lead.scope)).toBe(false);
+  });
   it('respects brand word boundaries and tokenizes punctuation in source excerpts', () => {
     const lead = fromProduct({
       id: 'p',

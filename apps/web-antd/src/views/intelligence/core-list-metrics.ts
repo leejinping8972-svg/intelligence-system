@@ -913,6 +913,9 @@ export function keywordMetrics(
   context: CoreContext = {},
 ): EvidenceMetric[] {
   const m = k.metrics?.market === k.market ? k.metrics : undefined;
+  const missingVolume = k.source === '人工确认短语'
+    ? '人工确认词，尚无搜索量'
+    : '尚未获取当前市场的搜索量';
   const trend = rollingTrendComparison(k, days);
   const meta: Partial<EvidenceMetric> = {
     source: 'Google Trends',
@@ -947,7 +950,7 @@ export function keywordMetrics(
             ),
         reason: m
           ? '目标市场来源估算，不是实际搜索日志'
-          : k.semrushCollection?.message || '未获取该市场搜索量，不使用US代替',
+          : k.semrushCollection?.message || missingVolume,
       },
     ),
     metric(k, 'relativeHeat', 'Google相对热度', trend.heat, '0-100', {
