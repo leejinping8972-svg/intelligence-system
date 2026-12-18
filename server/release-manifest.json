@@ -1,119 +1,87 @@
 {
-  "title": "跨境选品监控平台：登录设计、自动登录与入选实时更新",
-  "sourceSha": "e65da542069bfd7c5191475a76c9a48b656e8355",
+  "title": "选品工作台：机会发现、概念验证与选品清单",
+  "sourceSha": "91efb62a50d5f1bb4af2d3e5a92b55e4fb47c638",
   "featureShas": [
-    "e65da542069bfd7c5191475a76c9a48b656e8355"
+    "91efb62a50d5f1bb4af2d3e5a92b55e4fb47c638"
   ],
   "files": [
-    "apps/web-antd/index.html",
+    "apps/web-antd/package.json",
+    "apps/web-antd/src/layouts/basic.vue",
     "apps/web-antd/src/login-entry.ts",
-    "apps/web-antd/src/login-screen.vue",
-    "apps/web-antd/src/login/market-illustration.vue",
-    "apps/web-antd/src/login/styles.css",
-    "apps/web-antd/src/login/tokens.css",
-    "apps/web-antd/src/platform-name.ts",
     "apps/web-antd/src/preferences.ts",
-    "apps/web-antd/src/public-branding.ts",
-    "apps/web-antd/src/views/intelligence/cloud-workspace.ts",
-    "apps/web-antd/src/views/intelligence/data.ts",
-    "apps/web-antd/src/views/intelligence/session.ts",
-    "apps/web-antd/src/views/intelligence/workspace-queries.ts",
-    "server/ADMIN-SSO.md",
-    "server/PLATFORM-LOGIN-SELECTION.md",
-    "server/UNIFIED-SSO-VALIDATION.md",
-    "server/UNIFIED-SSO.md",
-    "server/auth-performance.test.mjs",
-    "server/auth.mjs",
-    "server/keyword-review-patches.test.mjs",
-    "server/public-branding.mjs",
-    "server/public-branding.test.mjs",
-    "server/session-policy.mjs",
+    "apps/web-antd/src/router/guard.ts",
+    "apps/web-antd/src/router/routes/modules/intelligence.ts",
+    "apps/web-antd/src/views/intelligence/admin-login.vue",
+    "apps/web-antd/src/views/intelligence/components/PageHeader.vue",
+    "apps/web-antd/src/views/intelligence/components/ProductDrawer.vue",
+    "apps/web-antd/src/views/intelligence/components/RepeatResearchDialog.vue",
+    "apps/web-antd/src/views/intelligence/ingredient-research.vue",
+    "apps/web-antd/src/views/intelligence/navigation.ts",
+    "apps/web-antd/src/views/intelligence/overview.vue",
+    "apps/web-antd/src/views/intelligence/research.vue",
+    "apps/web-antd/src/views/intelligence/selection/ConceptEvidence.vue",
+    "apps/web-antd/src/views/intelligence/selection/Concepts.vue",
+    "apps/web-antd/src/views/intelligence/selection/DecisionDialog.vue",
+    "apps/web-antd/src/views/intelligence/selection/DemandBlock.vue",
+    "apps/web-antd/src/views/intelligence/selection/Discovery.vue",
+    "apps/web-antd/src/views/intelligence/selection/LeadPanel.vue",
+    "apps/web-antd/src/views/intelligence/selection/ProductList.vue",
+    "apps/web-antd/src/views/intelligence/selection/ProductThumb.vue",
+    "apps/web-antd/src/views/intelligence/selection/SelectionLayout.vue",
+    "apps/web-antd/src/views/intelligence/selection/Shortlist.vue",
+    "apps/web-antd/src/views/intelligence/selection/TrendChart.vue",
+    "apps/web-antd/src/views/intelligence/selection/ValidationDialog.vue",
+    "apps/web-antd/src/views/intelligence/selection/client.ts",
+    "apps/web-antd/src/views/intelligence/selection/demand.ts",
+    "apps/web-antd/src/views/intelligence/selection/leads.ts",
+    "apps/web-antd/src/views/intelligence/selection/selection.css",
+    "apps/web-antd/src/views/intelligence/selection/useValidation.ts",
+    "server/concept-monitor-tasks.mjs",
+    "server/index.mjs",
+    "server/keyword-research-trends.test.mjs",
+    "server/keyword-store.mjs",
+    "server/keyword-submit.mjs",
+    "server/runner.mjs",
+    "server/selection-board.mjs",
+    "server/selection-catalog.mjs",
+    "server/selection-links.mjs",
+    "server/selection-probe.mjs",
+    "server/selection-probe.test.mjs",
+    "server/selection-store.mjs",
+    "server/semrush-keyword-cache.mjs",
+    "server/semrush-keyword-trends.test.mjs",
+    "server/semrush-reports.mjs",
+    "server/store.mjs",
+    "server/task-context.mjs",
+    "server/task-overview.mjs",
+    "server/task-projection.mjs",
+    "server/task-projection.test.mjs",
+    "server/task-queue-clarity.test.mjs",
+    "server/task-research.mjs",
+    "server/workspace-reads.mjs",
     "tests/admin-login.test.ts",
-    "tests/cloud-workspace.test.ts",
-    "tests/login-entry.test.ts",
-    "tests/session-startup.test.ts",
-    "tests/workspace-queries.test.ts"
+    "tests/selection.test.ts"
   ],
   "sourceOnlyFiles": [
-    ".github/workflows/testing.yml",
-    ".hallmark/log.json"
+    "docs/selection-discovery.md",
+    "pnpm-lock.yaml"
   ],
   "sourceDigestNote": "Full frozen Git archive retains tracked public Vite environment configuration and source-only records; release sourceDigest excludes .env paths by create-release contract. No private environment or credentials are packaged from the developer workspace.",
   "changes": [
-    "平台统一更名为跨境选品监控平台，登录页采用自主设计的跨境选品视觉",
-    "记忆账号并使用持久化安全登录会话自动恢复；不明文缓存密码，保留退出和失效鉴权语义",
-    "修复新增入选后的保存、列表和实时计数链路，避免旧缓存或索引延迟继续显示原数量",
-    "保留正式任务、采集资料、每日监控设置、队列与历史未知请求，不增加人工付费调用"
+    "新品池与成分研究发现线索，按需查词",
+    "概念多关键词搜索量趋势、来源与覆盖范围",
+    "选品清单、利润试算与判断记录"
   ],
   "verification": {
     "status": "skipped-by-user",
     "ci": "not-awaited",
     "note": "发布重复测试、类型检查、lint、回归、界面验收、验证构建和CI等待按用户策略跳过；正式前端及API镜像各生成一次",
     "development": {
-      "commit": "e65da542069bfd7c5191475a76c9a48b656e8355",
-      "frontendCombined": {
-        "passed": 72,
-        "files": 5,
-        "evidence": ".artifacts/frontend-tests.log"
-      },
-      "publicBrandingFrontend": {
-        "passed": 4,
-        "evidence": ".artifacts/public-branding-tests.log"
-      },
-      "finalLoginBrandingAfterFallbackUpdate": {
-        "passed": 22,
-        "files": 3,
-        "overlapsOtherGroups": true,
-        "evidence": ".artifacts/final-login-tests.log"
-      },
-      "authenticationBackend": {
-        "passed": 13,
-        "evidence": ".artifacts/auth-backend-tests.log"
-      },
-      "keywordReviewBackend": {
-        "passed": 7,
-        "evidence": ".artifacts/selection-add-tests.json"
-      },
-      "publicBrandingBackend": {
-        "passed": 2
-      },
-      "ssoAndPasswordBackend": {
-        "passed": 27
-      },
-      "webTypecheck": true,
-      "frontendBuild": {
-        "passed": true,
-        "mode": "uiqa",
-        "modules": 8503,
-        "output": "D:/Project_Code/Intelligence_System/_builds/platform-login-selection-20261205-dev"
-      },
-      "apiBundle": true,
-      "coreLint": {
-        "passed": true,
-        "files": 21,
-        "rules": 57,
-        "evidence": ".artifacts/core-lint-result.json"
-      },
-      "loginBrowser": {
-        "passed": 9,
-        "pageErrors": 0,
-        "unexpectedExternalRequests": 0,
-        "evidence": ".artifacts/login-browser-check.json"
-      },
-      "selectionBrowser": {
-        "passed": 2,
-        "before": 13,
-        "added": 10,
-        "after": 23,
-        "filtered": 10,
-        "publishedRevisionUnchanged": true,
-        "pageErrors": 0,
-        "unexpectedExternalRequests": 0,
-        "evidence": ".artifacts/selection-add-browser-check.json"
-      },
-      "syntaxAndDiff": true,
-      "fullRepositoryTests": "not-run",
-      "ci": "not-confirmed"
+      "commit": "91efb62a50d5f1bb4af2d3e5a92b55e4fb47c638",
+      "node": 167,
+      "vitest": 21,
+      "typecheck": true,
+      "isolatedBuild": true
     }
   },
   "database": {
@@ -132,15 +100,11 @@
     "note": "Exact historical unknown identities are retained; new, missing or changed unknown identities block cutover"
   },
   "limitations": [
-    "Login lasts 30 days; old already-expired cookies require one reauthentication. Browser storage remembers only the account, never the password or token.",
-    "Real OIDC provider integration could not finish because oidc-provider is absent from the offline local dependencies. Existing protocol/password tests passed; no real identity service was called.",
-    "Existing application-startup tests fail with a preferences mock mismatch in both this worktree and the unchanged baseline dependency setup. No assertion was removed or counted as passing.",
-    "SQL behavior was exercised with isolated synthetic PGlite; no physical multi-connection MySQL restart test or production business write was used.",
-    "No full repository tests, full project lint or CI claim. Development browser acceptance used local fixtures with external requests blocked."
+    "趋势覆盖取决于市场已有关键词和历史搜索量，未触发付费采集。"
   ],
   "paidCallsManuallyTriggeredForRelease": 0,
   "operator": "Codex",
-  "id": "20261205022510-2cb15aa7",
-  "builtAt": "2026-12-05T02:25:10.008Z",
-  "sourceDigest": "2cb15aa7ff869ede9d067a8dd24e3287b9281a403477190a7d2c841c9c02228f"
+  "id": "20261218020813-7b4f7244",
+  "builtAt": "2026-12-18T02:08:13.480Z",
+  "sourceDigest": "7b4f7244a02b6e433255419825e2d0145389acfa706efede68586237ade8361d"
 }
