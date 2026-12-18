@@ -276,7 +276,7 @@ function selectMarket(name: string) {
       <section class="hci-panel">
         <div class="hci-panel-head">
           <h2>值得继续研究</h2>
-          <button class="hci-link" @click="router.push('/opportunities')">
+          <button class="hci-link" @click="router.push('/opportunity-statistics')">
             全部机会 →
           </button>
         </div>

@@ -85,10 +85,28 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '公共情报源', icon: 'lucide:database-zap', order: 7 },
   },
   {
+    name: 'HciSelectionConcepts',
+    path: '/concepts',
+    component: () => import('#/views/intelligence/selection/Concepts.vue'),
+    meta: { title: '概念库', icon: 'lucide:layers', order: 0.2 },
+  },
+  {
+    name: 'HciShortlist',
+    path: '/shortlist',
+    component: () => import('#/views/intelligence/selection/Shortlist.vue'),
+    meta: { title: '选品清单', icon: 'lucide:list-checks', order: 0.3 },
+  },
+  {
+    name: 'HciOpportunityStatistics',
+    path: '/opportunity-statistics',
+    component: () => import('#/views/intelligence/opportunities.vue'),
+    meta: { title: '分类统计', hideInMenu: true },
+  },
+  {
     name: 'HciOpportunities',
     path: '/opportunities',
-    component: () => import('#/views/intelligence/opportunities.vue'),
-    meta: { title: '机会研究', icon: 'lucide:lightbulb', order: 8 },
+    component: () => import('#/views/intelligence/selection/Discovery.vue'),
+    meta: { title: '发现机会', icon: 'lucide:compass', order: -1 },
   },
   {
     name: 'HciReviews',

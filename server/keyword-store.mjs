@@ -55,6 +55,14 @@ export function createKeywordSaver({ pool, sql, prepare = async (record) => reco
       const sameMarket = matches.filter((row) => row.data.market === record.market)
         .sort((a, b) => a.natural_key < b.natural_key ? -1 : a.natural_key > b.natural_key ? 1 : 0);
       const previous = sameMarket.find((row) => row.data.id === record.id) || sameMarket[0];
+      if (options.expectedId && previous?.data.id !== options.expectedId)
+        throw new Error('关联关键词已变化，请重新匹配词库');
+      if (options.preserveAssignment && previous) {
+        // A verification may link an existing term to a second concept without
+        // replacing the term's original research task or operator description.
+        delete record.batch;
+        delete record.directionDescription;
+      }
       const key = previous?.natural_key || naturalKey(record);
       if (previous) record = { ...record, id: previous.data.id, term: previous.data.term };
       else record = { ...record, firstSeenAt: keywordFirstCollectionTime(record) };

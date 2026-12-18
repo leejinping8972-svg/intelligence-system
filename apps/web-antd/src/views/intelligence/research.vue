@@ -269,8 +269,9 @@ watch(open, (value) => {
   loadingConceptTasks.value = false;
   if (value) {
     researchStep.value = 1;
-    taskMode.value = 'new';
-    selectedConceptTask.value = undefined;
+    const extend = typeof route.query.extend === 'string' && route.query.extend.trim();
+    taskMode.value = extend ? 'existing' : 'new';
+    selectedConceptTask.value = extend || undefined;
     conceptTasks.value = [];
     form.seeds = '';
     form.batch = '';
@@ -1350,7 +1351,7 @@ concept.onEntry(()=>{search.value=batchFilter.value=''; collectedRange.value=[];
 
     <Modal
       v-model:open="open"
-      :title="researchStep === 1 ? '新建概念 · 1/2' : '关键词拓展 · 2/2'"
+      :title="researchStep === 1 ? (taskMode === 'existing' ? '补充资料 · 1/2' : '新建概念 · 1/2') : '关键词拓展 · 2/2'"
       :width="720"
       :ok-text="researchStep === 1 ? '下一步' : '开始拓词与评级'"
       cancel-text="取消"

@@ -311,6 +311,9 @@ const date = (value?: string) =>
       @close="selected = undefined"
     >
       <p>{{ selected?.summary }}</p>
+      <RouterLink v-if="selected" :to="{ path: '/opportunities', query: { source: 'ingredients', market: selected.market, verify: selected.id, report: report?.id } }">
+        快速验证需求 →
+      </RouterLink>
       <article
         v-for="mention in selected?.mentions"
         :key="mention.id"

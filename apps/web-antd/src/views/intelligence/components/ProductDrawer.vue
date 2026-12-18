@@ -86,6 +86,13 @@ function addMonitor() {
           ><Tag>{{ product.category }}</Tag>
         </div>
       </div></div>
+      <Button
+        v-if="product.newProductClassifications?.length && product.dataNature !== 'demo'"
+        size="small"
+        @click="router.push({ path: '/opportunities', query: { market: product.market, verify: product.id } })"
+      >
+        快速验证需求
+      </Button>
       <a v-for="item in product.newProductClassifications" :key="item.type + item.observedAt" :href="item.evidenceUrl" target="_blank" rel="noopener noreferrer"><Tag color="green">{{item.label}}{{item.rank ? ` · #${item.rank}` : item.listingDate ? ` · ${item.dateBasis === 'exposure' ? '曝光 ' : ''}${item.listingDate}` : ''}}</Tag></a>
       <Tabs>
         <Tabs.TabPane v-if="product.newProductClassifications?.length" key="product-watch" tab="持续观察趋势"><ProductWatchHistory :product-id="product.id" /></Tabs.TabPane>

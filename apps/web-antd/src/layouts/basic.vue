@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, watchEffect } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 import { BasicLayout } from '@vben/layouts';
 import { updatePreferences } from '@vben/preferences';
@@ -15,8 +15,13 @@ import {
   launchPlatformLink,
   PlatformLinkError,
 } from '#/views/intelligence/platform-link';
+import SelectionLayout from '#/views/intelligence/selection/SelectionLayout.vue';
 import { logout, serverMode, session } from '#/views/intelligence/session';
 
+const route = useRoute();
+const selection = computed(() =>
+  ['/concepts', '/opportunities', '/shortlist'].includes(route.path),
+);
 const router = useRouter();
 const platformLinkBusy = ref(false);
 const platformLinkHref = computed(() => {
@@ -65,7 +70,8 @@ watchEffect(() => {
 });
 </script>
 <template>
-  <BasicLayout
+  <component
+    :is="selection ? SelectionLayout : BasicLayout"
     :avatar="state.branding.logo"
     :logo-src="state.branding.logo"
     :logo-text="state.branding.appName"
@@ -75,6 +81,7 @@ watchEffect(() => {
     <template #user-dropdown>
       <div class="hci-header-controls">
         <a
+          v-if="!selection || !serverMode"
           class="hci-platform-link"
           title="全球电商AI经营平台"
           aria-label="全球电商AI经营平台"
@@ -86,9 +93,9 @@ watchEffect(() => {
           <span class="hci-platform-link-full">全球电商AI经营平台</span>
           <span class="hci-platform-link-compact">AI 平台</span>
         </a>
-        <Tag color="gold">{{ state.branding.environmentLabel }}</Tag>
+        <Tag v-if="!selection" color="gold">{{ state.branding.environmentLabel }}</Tag>
         <button
-          v-if="!mobile"
+          v-if="!mobile && !selection"
           class="hci-workspace-button"
           type="button"
           @click="router.push(serverMode ? '/administration' : '/settings')"
@@ -100,7 +107,7 @@ watchEffect(() => {
           }}
         </button>
         <button
-          v-if="serverMode && !mobile"
+          v-if="serverMode && !mobile && !selection"
           class="hci-workspace-button"
           type="button"
           @click="router.push('/administration?account=me')"
@@ -108,19 +115,25 @@ watchEffect(() => {
           修改账号密码
         </button>
         <button
-          v-if="serverMode && !mobile"
+          v-if="serverMode && !mobile && !selection"
           class="hci-workspace-button"
           type="button"
           @click="logout"
         >
           退出登录
         </button>
-        <Dropdown v-if="serverMode && mobile" :trigger="['click']">
-          <Button class="hci-mobile-account-button" size="small">账号</Button>
+        <Dropdown v-if="serverMode && (mobile || selection)" :trigger="['click']">
+          <Button class="hci-mobile-account-button" size="small" :title="session.user?.displayName || '账号'"><span>{{ selection ? session.user?.displayName || '账号' : '账号' }}</span></Button>
           <template #overlay>
             <Menu>
               <Menu.Item key="account" @click="router.push('/administration')">
                 {{ session.user?.displayName || '账号与管理' }}
+              </Menu.Item>
+              <Menu.Item v-if="selection" key="platform">
+                <a :href="platformLinkHref" :aria-busy="platformLinkBusy" :aria-disabled="platformLinkBusy" @click="openPlatformLink">全球电商AI经营平台</a>
+              </Menu.Item>
+              <Menu.Item v-if="selection" key="environment" disabled>
+                {{ state.branding.environmentLabel }}
               </Menu.Item>
               <Menu.Item key="password" @click="router.push('/administration?account=me')">
                 修改账号密码
@@ -131,7 +144,7 @@ watchEffect(() => {
         </Dropdown>
       </div>
     </template>
-  </BasicLayout>
+  </component>
 </template>
 
 <style scoped>

@@ -58,6 +58,7 @@ import {
 } from './keyword-names.mjs';
 import { submitKeywordJob } from './keyword-submit.mjs';
 import { createKeywordReviewPatches } from './keyword-review-patches.mjs';
+import { createSelectionStore } from './selection-store.mjs';
 import { createConceptKeywordManagement } from './concept-keyword-management.mjs';
 import { keywordTrendsAction } from './keyword-trends-store.mjs';
 import { createKeywordViewsAction } from './keyword-views.mjs';
@@ -129,6 +130,7 @@ const keywordViewsAction = createKeywordViewsAction({ pool });
 const patchKeywordReviews = createKeywordReviewPatches({ pool, sql });
 const conceptTaskManagement = createConceptTaskManagement({ pool, sql, putDocument, lock, unlock, requireAdmin });
 const conceptKeywordManagement = createConceptKeywordManagement({ pool, sql });
+const selectionAction = createSelectionStore({ pool, sql, lock, unlock, putDocument, saveKeyword, conceptTaskManagement, conceptKeywordManagement });
 let readTimer;
 async function refreshWorkspaceReads() {
   const more = !maintenance && (await workspaceReads.refresh());
@@ -175,6 +177,7 @@ void runQueue(controller.signal);
 void runContentQueue(controller.signal);
 void runCompetitorQueue(controller.signal);
 async function api(input, user) {
+  if (input.action?.startsWith('server_selection_')) return selectionAction(input, user);
   if (['server_concept_task_keywords', 'server_concept_tasks_list', 'server_concept_seed_match'].includes(input.action))
     return conceptKeywordManagement.action(input);
   if (input.action === 'server_concept_task_update' || input.action === 'server_concept_task_delete')
@@ -899,6 +902,11 @@ const server = createServer(async (request, response) => {
               'server_keyword_views_save',
               'server_product_resource_capabilities',
               'server_product_resource_observations',
+              'server_selection_board',
+              'server_selection_catalog',
+              'server_selection_concept',
+              'server_selection_lookup',
+              'server_selection_result',
               'server_snapshot',
               'server_status',
               'server_task_detail',

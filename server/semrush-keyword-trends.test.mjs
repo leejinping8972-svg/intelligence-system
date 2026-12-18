@@ -221,8 +221,9 @@ test('legacy cache stays free by default; explicit refresh queries once with tre
     'synthetic-trend-key-not-live',
     process.env.PROVIDER_CONFIG_ENCRYPTION_KEY,
   );
-  let reportCalls = 0,
-    cached;
+  let reportCalls = 0;
+  let missingUsage = false;
+  let cached;
   pool.query = async (statement, params = []) => {
     if (statement.startsWith('SELECT'))
       return {
@@ -232,7 +233,7 @@ test('legacy cache stays free by default; explicit refresh queries once with tre
               params[0] === 'provider:semrush:mcp:v1'
                 ? stored
                 : {
-                    cachedAt: at,
+                    cachedAt: new Date(Date.now() - 86_400_000).toISOString(),
                     result: {
                       metrics: { monthlySearchVolume: 100 },
                       apiUnits: 20,
@@ -300,7 +301,7 @@ test('legacy cache stays free by default; explicit refresh queries once with tre
                 : {}),
             },
           ],
-          metadata: { usage: { api_units: 10 } },
+          metadata: missingUsage ? {} : { usage: { api_units: 10 } },
         },
       };
     }
@@ -334,6 +335,16 @@ test('legacy cache stays free by default; explicit refresh queries once with tre
     assert.equal(expanded.relatedRelevance, 0.8);
     assert.deepEqual(expanded.searchTrend.values, values);
     assert.equal(expanded.searchTrend.report, 'phrase_related');
+    missingUsage = true;
+    const bounded = await collectSemrush({
+      ...request,
+      keywords: ['synthetic fallback'],
+      semExpansion: true,
+      stopOnUnknownUsage: true,
+      limit: 12,
+    });
+    assert.equal(bounded.semrushUnknownCharges, 1);
+    assert.equal(reportCalls, 5, 'do not issue another report when billing is unknown');
     assert.equal(
       editableKeywordPatch({ metrics: expanded }).metrics.relatedTo,
       'synthetic seed',

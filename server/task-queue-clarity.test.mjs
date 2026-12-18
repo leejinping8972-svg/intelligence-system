@@ -169,6 +169,7 @@ test('research draft preserves resource route and exact selections without secre
   });
   assert.equal(keyword.input.socialTrends.budgetAcknowledged, false);
   assert.equal(keyword.previous.keywords[0].term, 'fish oil');
+  assert.equal(keyword.input.batch, '');
 });
 test('estimates are ranges with waiting separate, and include social pages', () => {
   const basic = estimateTask({ limit: 5, seeds: ['oil'], markets: ['US'] });
@@ -379,6 +380,8 @@ test('session authorization is refused for another host, HTTP or redirect-follow
 
 test('reresearch contracts remain accepted for keyword, enrichment and consumer insight', () => {
   const keyword = validateJob({
+    batch: 'Fish oil',
+    conceptTask: 'Fish oil',
     seeds: ['omega 3'],
     markets: ['VN'],
     sources: ['semrush'],
