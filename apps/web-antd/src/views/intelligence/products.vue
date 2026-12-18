@@ -576,7 +576,7 @@ async function exportProducts() {
 }
 watch([collectedRange, collectionBasis], () => { page.value = 1; clear(); });
 watch(() => [route.query.pool, route.query.discoveredOn], () => {
-  if (route.query.pool !== 'pool' || !route.query.discoveredOn) return;
+  if (route.path !== '/products' || route.query.pool !== 'pool') return;
   search.value = ''; collectedRange.value = []; listedRange.value = []; listedQuick.value = 0;
   category.value = sourceCategory.value = benefitFilter.value = ingredientFilter.value = decisionFilter.value = newProductType.value = sourceFilter.value = platformFilter.value = siteLinked.value = 'ALL';
   siteFilter.value = keywordFilter.value = ''; favorites.value = false; page.value = 1; clear();

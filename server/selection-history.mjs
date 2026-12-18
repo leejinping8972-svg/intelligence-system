@@ -47,6 +47,32 @@ export async function historicalGroups(c, sql, market, requested, context) {
     if (rows.length < 500) break;
     cursor = rows.at(-1).id;
   }
+  // The monitor and the keyword read index can both be empty during a rebuild.
+  // Recover only explicit assignments, with the same visibility rules as above.
+  if (groups.size === 0) {
+    const scalar = (key) => sql(
+      `data->>'${key}'`,
+      `JSON_UNQUOTE(JSON_EXTRACT(data,'$.${key}'))`,
+    );
+    let after = '';
+    for (;;) {
+      const { rows } = await c.query(
+        `SELECT natural_key,${scalar('id')} AS id,${scalar('market')} AS market,${scalar('batch')} AS batch
+         FROM research_keywords WHERE natural_key>$1
+         AND COALESCE(${scalar('dataNature')},'') <> 'demo'
+         ${market === 'ALL' ? '' : `AND ${scalar('market')}=$2`}
+         ORDER BY natural_key LIMIT 500`,
+        market === 'ALL' ? [after] : [after, market],
+      );
+      for (const row of rows) {
+        if (!row.id || !['MX', 'US', 'VN'].includes(row.market)) continue;
+        markets.set(row.id, row.market);
+        if (row.batch !== 'null') add(canonicalBatch(row.batch, settings.aliases), row.id);
+      }
+      if (rows.length < 500) break;
+      after = rows.at(-1).natural_key;
+    }
+  }
   const registered = new Map(
     conceptTaskRows([], registry, settings, market).map((row) => [
       row.batch,
@@ -54,7 +80,7 @@ export async function historicalGroups(c, sql, market, requested, context) {
     ]),
   );
   for (const [name, membership] of overrides) {
-    if (!groups.has(name) && !registered.has(name)) continue;
+    // A saved membership can be the only assignment for an imported keyword.
     for (const id of membership.addIds) if (markets.has(id)) add(name, id);
   }
   const rows = [...groups].map(([batch, ids]) => ({

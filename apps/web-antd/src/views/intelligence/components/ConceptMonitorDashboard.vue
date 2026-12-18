@@ -501,7 +501,7 @@ const preparing = computed(
         remote.total.value === 0 &&
         !search.value.trim())),
 );
-const busy = computed(() => remote.loading.value || preparing.value);
+const busy = remote.loading;
 watch([search, () => state.market], () => {
   page.value = 1;
   selectedBatches.value = [];
@@ -798,11 +798,11 @@ function change(
     >
       <template #emptyText>
         <div class="concept-monitor-empty" role="status" aria-live="polite">
-          <Spin v-if="preparing && !remote.loading.value" size="small" />
+          <Spin v-if="preparing && remote.loading.value" size="small" />
           <span>{{
             remote.snapshot.value
               ? remote.snapshot.value.indexing && !search.trim()
-                ? '后台数据更新中，汇总信息将自动补充。'
+                ? '当前市场暂无可显示的概念，后台更新期间将自动重试。'
                 : '暂无符合条件的任务'
               : remote.error.value
                 ? '批次汇总读取失败，请点击刷新重试'

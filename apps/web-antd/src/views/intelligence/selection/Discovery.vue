@@ -76,6 +76,9 @@ const info = ref('');
 const busyBoard = ref(false);
 const reportId = ref('');
 const type = ref('ALL');
+const platform = ref('ALL');
+const sort = ref('collectedAt');
+const order = ref('descend');
 const reports = shallowRef<IngredientTrendReport[]>([]);
 const findings = shallowRef<IngredientFinding[]>([]);
 const products = shallowRef<Product[]>([]);
@@ -195,7 +198,9 @@ async function load() {
           search: search.value,
           page: page.value,
           pageSize,
-          sort: 'collectedAt',
+          productPlatform: platform.value,
+          sort: sort.value,
+          order: order.value,
         },
         signal,
       );
@@ -289,7 +294,7 @@ watch(q, () => {
     resetList();
   }, 280);
 });
-watch(type, resetList);
+watch([type, platform, sort, order], resetList);
 watch(reportId, () => {
   page.value = 1;
   current.value = '';
@@ -322,6 +327,7 @@ watch(
     q.value = '';
     search.value = '';
     type.value = 'ALL';
+    platform.value = 'ALL';
     current.value = '';
     drawer.value = false;
     page.value = 1;
@@ -441,7 +447,7 @@ onUnmounted(() => {
         },
       }"
     >
-      <span>今日新品发现</span><b>{{ num(snapshot?.todayNewProducts?.count) }}</b><small>北京时间 · 查看新品池</small>
+      <span>今日新品发现</span><b>{{ num(snapshot?.todayNewProducts?.count) }}</b><small>北京时间 · 仅看今日</small>
     </RouterLink>
     <RouterLink :to="{ path: '/research', query: { market } }">
       <span>在研关键词</span><b>{{ num(snapshot?.counts.keywords) }}</b><small>按记录统计 · 研究列表合并重复词形</small>
@@ -478,21 +484,25 @@ onUnmounted(() => {
       class="sel-link"
       :to="
         pool
-          ? { path: '/products', query: { market, pool: 'pool', discoveredOn } }
+          ? { path: '/products', query: { market, pool: 'pool' } }
           : { path: '/ingredient-research', query: { market } }
       "
     >
       {{ pool ? '完整新品池' : '完整周报' }} <ChevronRight :size="14" />
     </RouterLink>
   </div>
-  <div v-if="discoveredOn" class="sel-note sel-between">
-    首次发现于 {{ discoveredOn }}（北京时间）
+  <div v-if="pool" class="sel-note sel-between">
+    <strong>{{ discoveredOn ? '首次发现于 ' + discoveredOn + '（北京时间）' : '全部新品 · 不限发现日期' }}</strong>
     <RouterLink
+      v-if="!discoveredOn && snapshot?.todayNewProducts?.day"
+      class="sel-link"
+      :to="{ path: '/opportunities', query: { market, discoveredOn: snapshot.todayNewProducts.day } }"
+    >仅看今日</RouterLink>
+    <RouterLink
+      v-if="discoveredOn"
       class="sel-link"
       :to="{ path: '/opportunities', query: { market } }"
-      >
-查看全部入池商品
-</RouterLink>
+    >查看全部新品</RouterLink>
   </div>
   <Alert
     v-if="loadError"
@@ -508,12 +518,34 @@ onUnmounted(() => {
   <p v-if="info" class="sel-warn">{{ info }}</p>
   <div class="sel-split" :class="{ single: !selected }">
     <section class="sel-card sel-table">
-      <header class="sel-bar">
+      <header class="sel-bar" style="flex-wrap: wrap">
         <h3>
           {{ num(count) }}
           {{ pool ? '款入池商品' : herbs ? '种成分' : '条收藏' }}
         </h3>
-        <div class="sel-actions">
+        <div class="sel-actions" style="flex-wrap: wrap">
+          <template v-if="pool">
+            <label class="sel-filter">
+              <select v-model="platform" aria-label="新品平台">
+                <option value="ALL">全部平台</option>
+                <option>Amazon</option>
+                <option>TikTok Shop</option>
+                <option>Shopee</option>
+                <option>独立站</option>
+              </select>
+            </label>
+            <label class="sel-filter">
+              <select v-model="sort" aria-label="排序字段">
+                <option value="collectedAt">采集时间</option>
+                <option value="core:listingDate">上架 / 曝光</option>
+                <option value="core:priceOriginal">售价</option>
+                <option value="core:cumulativeSold">销量</option>
+              </select>
+            </label>
+            <button class="sel-link" @click="order = order === 'descend' ? 'ascend' : 'descend'">
+              {{ order === 'descend' ? '↓ 降序' : '↑ 升序' }}
+            </button>
+          </template>
           <label v-if="pool" class="sel-filter"><Filter :size="13" />
             <select v-model="type" aria-label="新品类型">
               <option value="ALL">全部类型</option>

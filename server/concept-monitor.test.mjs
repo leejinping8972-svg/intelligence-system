@@ -1,5 +1,5 @@
-/* eslint-disable vitest/no-import-node-test -- Server integration tests use the Node test runner. */
-/* eslint-disable unicorn/no-await-expression-member -- Keep asynchronous read assertions together. */
+/* oxlint-disable vitest/no-import-node-test -- Server integration tests use the Node test runner. */
+/* oxlint-disable unicorn/no-await-expression-member -- Keep asynchronous read assertions together. */
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
@@ -87,7 +87,7 @@ test('all traceable batches use saved links in both directions, deduplicate, and
     },
     now,
   );
-  assert.deepEqual(rows.map((row) => row.batch).toSorted(), [
+  assert.deepEqual(rows.map((row) => row.batch).toSorted((a, b) => a < b ? -1 : Number(a > b)), [
     'A',
     'B',
     'ad-only',
@@ -147,7 +147,7 @@ test('version 6 snapshots replace expanded site members immediately and publish 
   const pool = {
     async query(statement, params = []) {
       if (failMarker && statement.includes('INSERT INTO workspace_documents') && params[0] === 'read:concept-monitor-version')
-        throw Error('synthetic upgrade publish failure');
+        throw new Error('synthetic upgrade publish failure');
       return db.query(statement, params.map((value) => value && typeof value === 'object' ? JSON.stringify(value) : value));
     },
     async connect() {
@@ -171,6 +171,7 @@ test('version 6 snapshots replace expanded site members immediately and publish 
   };
   try {
     await db.exec(`CREATE TABLE workspace_documents(name text PRIMARY KEY,value jsonb NOT NULL);
+      CREATE TABLE research_keywords(natural_key text PRIMARY KEY,data jsonb NOT NULL);
       CREATE TABLE workspace_read_rows(collection text,id text,payload jsonb,PRIMARY KEY(collection,id));
       CREATE TABLE workspace_statistic_rows(kind text,market text,variant text,position integer,subtype text,payload jsonb,PRIMARY KEY(kind,market,variant,position));`);
     for (const [kind, record] of [
@@ -262,9 +263,25 @@ test('persisted batch snapshots are atomic, scheduled, sorted before pagination 
   }
   try {
     await db.exec(`CREATE TABLE workspace_documents(name text PRIMARY KEY,value jsonb NOT NULL);
+      CREATE TABLE research_keywords(natural_key text PRIMARY KEY,data jsonb NOT NULL);
       CREATE TABLE workspace_read_rows(collection text,id text,payload jsonb,PRIMARY KEY(collection,id));
       CREATE TABLE workspace_statistic_rows(kind text,market text,variant text,position integer,subtype text,payload jsonb,PRIMARY KEY(kind,market,variant,position));`);
     assert.equal((await monitor.read({})).snapshot, null);
+    await putDocument('', 'read:statistics:concept-monitor:US:all', { indexing: true, total: 0 }, false, pool);
+    for (const item of [
+      {id:'linked', market:'US'},
+      {id:'a', market:'US', batch:'Recovered'},
+      {id:'b', market:'US', batch:'Recovered'},
+      {id:'c', market:'MX', batch:'Other'},
+      {id:'d', market:'US', batch:'Demo', dataNature:'demo'},
+    ]) await pool.query('INSERT INTO research_keywords VALUES($1,$2)', [item.id,item]);
+    await putDocument('', 'settings:collection-batches', {
+      keywordMembership: { Manual: { addIds: ['linked', 'c', 'd'] } },
+    }, false, pool);
+    const recovered = await monitor.read({market:'US',sort:'batch',order:'ascend'});
+    assert.equal(recovered.snapshot.historical, true);
+    assert.deepEqual(recovered.rows.map(r=>[r.batch,r.keywords]), [['Manual',1],['Recovered',2]]);
+    await db.exec("DELETE FROM research_keywords; DELETE FROM workspace_documents WHERE name IN ('settings:collection-batches','read:statistics:concept-monitor:US:all')");
     // More than one projection fetch and more than one results page.
     for (let i = 0; i < 235; i++)
       await pool.query('INSERT INTO workspace_read_rows VALUES($1,$2,$3)', [
@@ -435,6 +452,7 @@ test('busy indexes publish immediately, catch up across restarts and hourly requ
     ]);
   try {
     await db.exec(`CREATE TABLE workspace_documents(name text PRIMARY KEY,value jsonb NOT NULL);
+      CREATE TABLE research_keywords(natural_key text PRIMARY KEY,data jsonb NOT NULL);
       CREATE TABLE workspace_read_rows(collection text,id text,payload jsonb,PRIMARY KEY(collection,id));
       CREATE TABLE workspace_statistic_rows(kind text,market text,variant text,position integer,subtype text,payload jsonb,PRIMARY KEY(kind,market,variant,position));`);
     await pool.query('INSERT INTO workspace_read_rows VALUES($1,$2,$3)', [
