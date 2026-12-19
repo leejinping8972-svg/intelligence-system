@@ -1,68 +1,33 @@
 {
-  "title": "概念库与监控合并、关键词研究与验证恢复",
-  "sourceSha": "d572a5860ce2da6117535a9f701c974b456a5112",
+  "title": "概念库加载修复与全量新品筛选排序",
+  "sourceSha": "fa0160f14311ef61d2f8cc3e5b84df5d4e7042db",
   "featureShas": [
-    "d572a5860ce2da6117535a9f701c974b456a5112"
+    "fa0160f14311ef61d2f8cc3e5b84df5d4e7042db"
   ],
   "files": [
-    "apps/web-antd/src/layouts/basic.vue",
-    "apps/web-antd/src/router/guard.ts",
-    "apps/web-antd/src/router/routes/modules/intelligence.ts",
-    "apps/web-antd/src/views/intelligence/components/ConceptBatchFilter.vue",
     "apps/web-antd/src/views/intelligence/components/ConceptMonitorDashboard.vue",
-    "apps/web-antd/src/views/intelligence/components/PageHeader.vue",
-    "apps/web-antd/src/views/intelligence/core-list-metrics.ts",
-    "apps/web-antd/src/views/intelligence/market-navigation.ts",
-    "apps/web-antd/src/views/intelligence/navigation.ts",
-    "apps/web-antd/src/views/intelligence/overview.vue",
-    "apps/web-antd/src/views/intelligence/research.vue",
-    "apps/web-antd/src/views/intelligence/selection/ConceptBrief.vue",
-    "apps/web-antd/src/views/intelligence/selection/Concepts.vue",
+    "apps/web-antd/src/views/intelligence/products.vue",
     "apps/web-antd/src/views/intelligence/selection/Discovery.vue",
-    "apps/web-antd/src/views/intelligence/selection/SelectionLayout.vue",
-    "apps/web-antd/src/views/intelligence/selection/ValidationDialog.vue",
-    "apps/web-antd/src/views/intelligence/selection/client.ts",
-    "apps/web-antd/src/views/intelligence/selection/leads.ts",
-    "apps/web-antd/src/views/intelligence/selection/library.css",
-    "apps/web-antd/src/views/intelligence/selection/selection.css",
-    "apps/web-antd/src/views/intelligence/selection/useConceptDemand.ts",
-    "apps/web-antd/src/views/intelligence/selection/useValidation.ts",
-    "apps/web-antd/src/views/intelligence/statistics-queries.ts",
-    "server/concept-monitor.mjs",
-    "server/keyword-expand-progress.test.mjs",
-    "server/keyword-expansion-split.test.mjs",
-    "server/keyword-views.mjs",
-    "server/selection-catalog.mjs",
-    "server/selection-history.mjs",
-    "server/selection-links.mjs",
-    "server/selection-probe.mjs",
-    "server/selection-probe.test.mjs",
-    "server/selection-store.mjs",
-    "server/workspace-reads.mjs",
-    "tests/selection.test.ts",
-    "tests/workspace-navigation.test.ts"
+    "server/concept-monitor.test.mjs",
+    "server/product-collection-filter.test.mjs",
+    "server/selection-history.mjs"
   ],
-  "sourceOnlyFiles": [
-    "docs/selection-discovery.md"
-  ],
+  "sourceOnlyFiles": [],
   "sourceDigestNote": "Full frozen Git archive retains tracked public Vite environment configuration and source-only records; release sourceDigest excludes .env paths by create-release contract. No private environment or credentials are packaged from the developer workspace.",
   "changes": [
-    "概念库合并需求与监控，可按今日、本周、全部关联查看明细",
-    "新版顶栏直接打开关键词研究和情报总览，保留历史数据与筛选",
-    "查量中断保留已选词，可确认待验证词建立概念，不自动重试收费请求"
+    "索引更新时从原始关键词和明确关联恢复概念",
+    "完整新品池清除日期及历史筛选，支持平台、类型筛选与采集时间、上架时间、售价、销量排序"
   ],
   "verification": {
     "status": "skipped-by-user",
     "ci": "not-awaited",
     "note": "发布重复测试、类型检查、lint、回归、界面验收、验证构建和CI等待按用户策略跳过；正式前端及API镜像各生成一次",
     "development": {
-      "commit": "d572a5860ce2da6117535a9f701c974b456a5112",
-      "typecheck": true,
-      "browser": "isolated synthetic Edge",
-      "vitest": 322,
-      "lint": "Stylelint passed, ESLint 35 and Oxlint 119 on unchanged lines",
-      "node": 218,
-      "isolatedBuild": true
+      "commit": "fa0160f14311ef61d2f8cc3e5b84df5d4e7042db",
+      "tests": "31 passed; 6 rechecked",
+      "typecheck": "passed",
+      "build": "passed",
+      "oxlint": "passed"
     }
   },
   "database": {
@@ -81,11 +46,11 @@
     "note": "Exact historical unknown identities are retained; new, missing or changed unknown identities block cutover"
   },
   "limitations": [
-    "外部查量中断时可保存待验证词，不自动重放。未进行正式付费采集。"
+    "ESLint旧规则注释调整后未复跑，正式业务数据未核对"
   ],
   "paidCallsManuallyTriggeredForRelease": 0,
   "operator": "Codex",
-  "id": "20261218100323-6d1f636a",
-  "builtAt": "2026-12-18T10:03:23.904Z",
-  "sourceDigest": "6d1f636a2f4c1cc973d2a9c56cedb7b5c07b1d4f5241fa3fb1762dd3d82e8e1e"
+  "id": "20261219055540-91687e32",
+  "builtAt": "2026-12-19T05:55:40.264Z",
+  "sourceDigest": "91687e324645140fe954edcbc93047b8ecc85c03e12c69b7260d358b8358cb57"
 }
