@@ -999,3 +999,47 @@ test('concept drill-down follows a saved ID when another task wins for a similar
     ['assigned'],
   );
 });
+
+test('confirmed seeds save without a job, optional expansion is atomic and retry-safe', async (t) => {
+  const { act, pool } = await workspace(t);
+  const terms = ['whey isolate gummies', 'whey gummies', 'whey protein', 'protein gummies'];
+  const direct = { requestId: randomUUID(), batch: '手动概念', terms, manualTerms: terms, directSeeds: true };
+  await assert.rejects(act('promote', { ...direct, directSeeds: false }), /最多提交/);
+  await act('promote', direct);
+  const jobs = async () => {
+    const result = await pool.query('SELECT * FROM research_jobs');
+    return result.rows;
+  };
+  assert.deepEqual(await jobs(), []);
+  const input = {
+    requestId: randomUUID(), batch: '关联后拓词', terms: terms.slice(0, 2),
+    manualTerms: terms.slice(0, 2), expansionSources: ['google_autocomplete'],
+  };
+  for (const sources of [[], ['semrush'], ['sorftime'], ['amazon_autocomplete']])
+    await assert.rejects(act('promote', { ...input, market: 'VN', expansionSources: sources }), /联想渠道/);
+  await assert.rejects(act('promote', { ...input, productId: 'missing' }), /来源商品/);
+  assert.deepEqual(await jobs(), []);
+  const result = await act('promote', input);
+  const repeated = await act('promote', input);
+  assert.ok(repeated.reused);
+  assert.equal(repeated.jobId, result.jobId);
+  const list = await jobs();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].id, result.jobId);
+  assert.deepEqual(list[0].input.seeds, input.terms);
+  assert.deepEqual(list[0].input.sources, input.expansionSources);
+  assert.equal(list[0].input.filterExistingKeywords, true);
+  const expandedConcept = await act('concept', { batch: input.batch });
+  const savedConcept = await act('concept', { batch: direct.batch });
+  assert.equal(expandedConcept.records.length, 2);
+  assert.equal(savedConcept.records.length, 4);
+  for (let i = 0; i < 19; i++) {
+    await pool.query('INSERT INTO research_jobs(id,request_id,input) VALUES($1,$2,$3)', [randomUUID(), randomUUID(), {}]);
+  }
+  const full = { ...input, requestId: randomUUID(), batch: '队列已满' };
+  await assert.rejects(act('promote', full), /20个待完成任务/);
+  const savedOnly = await act('promote', { ...full, expansionSources: undefined });
+  assert.equal(savedOnly.jobId, undefined);
+  const after = await jobs();
+  assert.equal(after.length, 20);
+});

@@ -11,6 +11,8 @@ import { inScope, sourceKey } from './leads';
 
 type Operation = 'expand' | 'measure';
 interface Draft {
+  step?: number;
+  associate?: boolean;
   seeds: string;
   scope: string;
   batch: string;
@@ -152,6 +154,14 @@ export function useValidation(lead: Lead) {
         '浏览器禁止会话存储，关闭页面后需从监控与任务核对进度。';
     }
   }
+  // Persist step changes and edits even if the tab reloads before unmount.
+  watch(
+    draft,
+    () => {
+      if (!disposed) save();
+    },
+    { deep: true },
+  );
   function opId(payload: object) {
     const id = JSON.stringify(payload);
     const previous = draft.value.outstanding;
@@ -307,7 +317,7 @@ export function useValidation(lead: Lead) {
       busy.value = false;
     }
   }
-  async function promote(associate: boolean) {
+  async function promote(associate: boolean, expansionSources?: string[]) {
     if (
       locked.value ||
       lookupBusy.value ||
@@ -324,14 +334,19 @@ export function useValidation(lead: Lead) {
       manualTerms: manual.value.map((w) => w.term),
       jobs: draft.value.jobIds,
       keywordIds: included.value.flatMap((w) => (w.id ? [w.id] : [])),
+      expansionSources,
       origin: lead.source,
       productId: associate ? lead.product?.id : undefined,
     };
     try {
-      const data = await request<{ batch: string }>('promote', market, {
-        ...args,
-        requestId: opId(args),
-      });
+      const data = await request<{ batch: string; jobId?: string }>(
+        'promote',
+        market,
+        {
+          ...args,
+          requestId: opId(args),
+        },
+      );
       try {
         sessionStorage.removeItem(key);
       } catch {
@@ -339,7 +354,7 @@ export function useValidation(lead: Lead) {
       }
       cloudWorkspace.taskRevision = `selection:${Date.now()}`;
       disposed = true;
-      return data.batch;
+      return data;
     } catch (error) {
       message.value = errorText(error);
     } finally {
@@ -349,6 +364,7 @@ export function useValidation(lead: Lead) {
   function reset() {
     if (active.value || busy.value) return;
     refresh.value = false;
+    draft.value.step = 1;
     draft.value.jobIds = [];
     draft.value.outstanding = undefined;
     draft.value.choices = {};
@@ -371,7 +387,10 @@ export function useValidation(lead: Lead) {
           typeof restored.batch === 'string' &&
           restored.choices
         )
-          draft.value = restored;
+          draft.value = {
+            ...restored,
+            step: [1, 2, 3, 4].includes(restored.step ?? 0) ? restored.step : 1,
+          };
       }
     } catch {
       localWarning.value = '本次使用新的验证记录。';

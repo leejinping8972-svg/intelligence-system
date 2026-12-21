@@ -6,6 +6,7 @@ import {
   canonicalBatch,
 } from './collection-batch-domain.mjs';
 import { conceptKeywordField } from './concept-keyword-queries.mjs';
+import { validateJob } from './domain.mjs';
 import { keywordIdentity, keywordIdentitySql } from './keyword-identity.mjs';
 import { submitKeywordJob } from './keyword-submit.mjs';
 import { classifyKeyword } from './model.js';
@@ -379,8 +380,11 @@ export function createSelectionStore({
     const terms = termsOf(input.terms, 32);
     // Only explicitly confirmed seed text can be imported without evidence.
     // The client never supplies the source, timestamps or metrics.
+    const direct = input.directSeeds === true;
+    if (direct && (input.productId || input.jobs?.length || input.expansionSources))
+      throw new Error('直接保存种子词不能同时提交验证任务或拓词');
     const manual = new Set(
-      termsOf(input.manualTerms ?? [], 3, true).map((term) =>
+      termsOf(input.manualTerms ?? [], direct ? 32 : 3, true).map((term) =>
         keywordIdentity(term),
       ),
     );
@@ -398,6 +402,19 @@ export function createSelectionStore({
       typeof input.productId === 'string' ? input.productId.trim() : '';
     if (productId.length > 160) throw new Error('商品编号无效');
     const key = originKey(market, batch);
+    let expansion;
+    if (input.expansionSources !== undefined) {
+      const sources = input.expansionSources;
+      if (!Array.isArray(sources) || sources.length === 0 || sources.some((source) =>
+        source !== 'google_autocomplete' && !(source === 'amazon_autocomplete' && market !== 'VN')
+      )) throw new Error('请选择当前市场支持的联想渠道');
+      expansion = validateJob({
+        batch, markets: [market], seeds: terms, sources, depth: 1,
+        directionDescription: description,
+      });
+      // The linked seeds remain inputs to discovery. Only new results are written.
+      expansion.filterExistingKeywords = true;
+    }
     const c = await pool.connect();
     let held = false;
     let started = false;
@@ -406,7 +423,7 @@ export function createSelectionStore({
       if (!held) throw new Error('另一个概念任务正在保存，请稍后重试');
       const previous = await read(c, key);
       if (previous?.receipt === receipt)
-        return { batch, market, count: previous.count, reused: true };
+        return { batch, market, count: previous.count, jobId: previous.jobId, reused: true };
       // Never accept a search volume, curve, source or product snapshot from the browser.
       const verified = await keywordsById(c, market, ids);
       if (verified.length !== ids.length)
@@ -438,6 +455,19 @@ export function createSelectionStore({
       await c.query('BEGIN');
       started = true;
       const at = new Date().toISOString();
+      // Use the same submission lock, queue limit and transaction as concept creation.
+      let jobId;
+      if (expansion) {
+        const active = await c.query(
+          "SELECT id FROM research_jobs WHERE status IN ('queued','running') AND cancelled=false LIMIT 20",
+        );
+        if (active.rows.length >= 20) throw new Error('后台已有20个待完成任务，请稍后提交或仅保存概念');
+        jobId = randomUUID();
+        await c.query(
+          'INSERT INTO research_jobs(id,request_id,input,checkpoint) VALUES($1,$2,$3,$4)',
+          [jobId, randomUUID(), expansion, { submittedAt: at }],
+        );
+      }
       await conceptTaskManagement.register(
         { batch, markets: [market] },
         { checkpoint: { submittedAt: at } },
@@ -537,6 +567,7 @@ export function createSelectionStore({
         key,
         {
           receipt,
+          jobId,
           batch,
           market,
           description,
@@ -551,7 +582,7 @@ export function createSelectionStore({
       );
       await c.query('COMMIT');
       started = false;
-      return { batch, market, count: addIds.length, reused: false };
+      return { batch, market, count: addIds.length, jobId, reused: false };
     } catch (error) {
       if (started) await c.query('ROLLBACK').catch(() => {});
       throw error;

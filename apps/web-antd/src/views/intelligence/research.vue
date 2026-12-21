@@ -56,7 +56,7 @@ import SemrushKeywordMetrics from './components/SemrushKeywordMetrics.vue';
 import SocialTrendCell from './components/SocialTrendCell.vue';
 import WorkspaceReadStatus from './components/WorkspaceReadStatus.vue';
 import { useConceptBatchFilter } from './concept-batch-filter';
-import { useConceptSeedMatching } from './concept-seed-matching';
+import { parseConceptSeeds, useConceptSeedMatching } from './concept-seed-matching';
 import { useConceptSeedSuggestions } from './concept-seed-suggestions';
 import {
   audit,
@@ -85,6 +85,9 @@ import {
 import { useListFilterMemory } from './list-filter-memory';
 import { emptyScoreFilter, matchesScore } from './resource-list';
 import { collectionTimeLabel } from './resource-metadata';
+import { request as selectionRequest } from './selection/client';
+import ConceptConfirmation from './selection/ConceptConfirmation.vue';
+import ConceptSteps from './selection/ConceptSteps.vue';
 import { num } from './selection/demand';
 import ValidationDialog from './selection/ValidationDialog.vue';
 import { semrushKeywordExport } from './semrush-keyword-metrics';
@@ -102,6 +105,9 @@ const route = useRoute();
 const router = useRouter();
 const open = ref(false);
 const researchStep = ref<1 | 2>(1);
+const expandConcept = ref(true);
+const saveMarket = ref<Market>('US');
+let pendingSave: { key:string; id:string } | undefined;
 const modelOpen = ref(false);
 const validation = ref<Lead>();
 function verifyKeyword(record: Keyword) {
@@ -260,6 +266,10 @@ const form = reactive({
   sources: ['google_autocomplete', 'amazon_autocomplete', 'semrush'],
   depth: 1,
 });
+watch(expandConcept, (expand) => {
+  if (!expand && form.markets.length === 1 && form.markets[0]) saveMarket.value = form.markets[0];
+  if (expand && form.markets.length === 1) form.markets = [saveMarket.value];
+});
 const automaticSorftimeCalls = computed(() => {
   const seedCount = new Set(
     form.seeds
@@ -294,6 +304,10 @@ watch(open, (value) => {
     selectedConceptTask.value = extend || undefined;
     conceptTasks.value = [];
     form.seeds = '';
+    expandConcept.value = true;
+    saveMarket.value = state.market === 'ALL' ? 'US' : state.market;
+    form.sources = saveMarket.value === 'VN' ? ['google_autocomplete'] : ['google_autocomplete', 'amazon_autocomplete'];
+    form.depth = 1;
     form.batch = '';
     form.directionDescription = '';
     form.markets = state.market === 'ALL' ? ['US'] : [state.market];
@@ -662,6 +676,39 @@ async function markRecords(
     reviewSaving.value = false;
   }
 }
+const confirmationName = computed({
+  get: () => taskName.value,
+  set: (name: string) => { if (taskMode.value === 'new') form.batch = name; },
+});
+const confirmedSeeds = computed(() => parseConceptSeeds(form.seeds));
+const knownSeeds = computed(() => new Set(existingSeeds.value.map(keywordIdentity)));
+const confirmationWords = computed(() => confirmedSeeds.value.map(term => {
+  if (!expandConcept.value) return { term, status: '按市场匹配' };
+  const existing = knownSeeds.value.has(keywordIdentity(term));
+  return { term, status: existing ? '已有词 · 跳过拓词' : '种子词' };
+}));
+function editResearch() {
+  researchError.value = '';
+  researchStep.value = 1;
+}
+async function saveConcept() {
+  const batch = form.batch.trim();
+  const terms = confirmedSeeds.value;
+  if (!serverMode || taskMode.value !== 'new' || !batch || terms.length === 0 || terms.length > 32 || terms.some(t => t.length > 120)) {
+    researchError.value = '请填写概念名称并确认 1 至 32 个词，每个不超过 120 字。';
+    return;
+  }
+  const market = saveMarket.value;
+  const data = { batch, terms, manualTerms: terms, directSeeds: true, origin: form.directionDescription.trim() || '关键词研究' };
+  const key = JSON.stringify([market, data]);
+  if (pendingSave?.key !== key) pendingSave = { key, id: crypto.randomUUID() };
+  const saved = await selectionRequest<{batch: string}>('promote', market, {...data, requestId: pendingSave.id});
+  pendingSave = undefined;
+  cloudWorkspace.taskRevision = `selection:${Date.now()}`;
+  open.value = false;
+  message.success('已保存概念并关联所选词');
+  await router.push({path: '/concepts', query: {market, batch: saved.batch}});
+}
 async function nextResearchStep() {
   if (researchSubmitting.value || checkingSource.value || suggestingSeeds.value || matchingSeeds.value) return;
   const name = taskName.value.normalize('NFKC').replaceAll(/\s+/g, ' ').trim();
@@ -671,26 +718,32 @@ async function nextResearchStep() {
   }
   if (taskMode.value === 'new') form.batch = name.slice(0, 100);
   researchError.value = '';
-  form.seeds = '';
+  if (confirmedSeeds.value.length === 0) {
+    researchError.value = '请填写种子关键词，或点击「生成 AI 建议」。';
+    return;
+  }
+  if (taskMode.value === 'existing') expandConcept.value = true;
   seedMatching.reset();
   researchStep.value = 2;
-  await generateSeedSuggestions();
+  await matchSeedKeywords();
 }
 async function generateSeedSuggestions() {
   if (checkingSource.value || researchSubmitting.value) return;
+  if (!taskName.value.trim()) {
+    researchError.value = '请先填写概念名称或选择已有任务。';
+    return;
+  }
+  researchError.value = '';
   seedMatching.invalidate();
   const keywords = await seedSuggestions.generate(taskName.value, form.directionDescription);
   if (keywords && open.value) {
     seedMatching.reset();
     form.seeds = keywords.join('\n');
-    await matchSeedKeywords();
   }
 }
 async function matchSeedKeywords() {
   if (!open.value || researchStep.value !== 2 || suggestingSeeds.value) return null;
-  const filtered = await filterSeeds(form.seeds);
-  if (filtered && open.value) form.seeds = filtered.join('\n');
-  return filtered;
+  return filterSeeds(form.seeds);
 }
 function toggleFavorite(record: Record<string, unknown>) {
   const current = state.keywords.find((item) => item.id === record.id);
@@ -700,7 +753,10 @@ async function createResearch() {
   if (checkingSource.value || researchSubmitting.value || suggestingSeeds.value) return;
   researchSubmitting.value = true;
   try {
-    await submitResearch();
+    researchError.value = '';
+    await (expandConcept.value ? submitResearch() : saveConcept());
+  } catch (error) {
+    researchError.value = error instanceof Error ? error.message : '保存失败，请重试';
   } finally {
     researchSubmitting.value = false;
   }
@@ -719,7 +775,7 @@ async function submitResearch() {
     form.sources.length === 0
   ) {
     researchError.value = seeds.length === 0 && existingSeeds.value.length > 0
-      ? '没有可拓展的新种子词，请输入新词；已过滤的已有词可通过编辑概念任务关联。'
+      ? '没有可拓展的新种子词，请返回修改关键词，或在概念库关联已有词。'
       : '请填写种子词，至少选择一个市场和找词渠道。';
     return;
   }
@@ -1444,29 +1500,17 @@ concept.onEntry(() => resetKeywords());
 
     <Modal
       v-model:open="open"
-      :title="researchStep === 1 ? (taskMode === 'existing' ? '补充资料 · 1/2' : '新建概念 · 1/2') : '关键词拓展 · 2/2'"
-      :width="720"
-      :ok-text="researchStep === 1 ? '下一步' : '开始拓词与评级'"
-      cancel-text="取消"
-      :confirm-loading="researchSubmitting || checkingSource || suggestingSeeds"
-      :ok-button-props="{ disabled: researchStep === 1 && taskMode === 'existing' && !selectedConceptTask }"
-      :cancel-button-props="{ disabled: researchSubmitting }"
-      :mask-closable="!researchSubmitting"
+      :title="taskMode === 'existing' ? '补充资料' : '新建概念'"
+      :width="760"
+      wrap-class-name="sel-modal-wrap"
+      :mask-closable="false"
       :keyboard="!researchSubmitting"
       :closable="!researchSubmitting"
-      @ok="researchStep === 1 ? nextResearchStep() : createResearch()"
     >
-      <Alert
-        :message="researchStep === 1 ? 'AI 将结合任务名称、可选的方向描述和固定输出规范生成种子关键词建议；需先配置概念种子词模型。' : '确认种子关键词、市场、渠道和扩词深度后开始后台拓词与评级。'"
-        type="info"
-        show-icon
-        style="margin: 16px 0"
-      />
-      <p v-if="researchStep === 1" class="hci-subtle">
-        <a :href="conceptSeedConfigUrl" target="_blank" rel="noopener">配置概念种子词模型</a>
-      </p>
-      <Form layout="vertical">
-        <template v-if="researchStep === 1">
+      <div class="sel-ui">
+        <ConceptSteps :step="researchStep" />
+        <Form layout="vertical">
+          <template v-if="researchStep === 1">
         <Form.Item label="任务归属" html-for="concept-task-mode" required>
           <Select
             id="concept-task-mode"
@@ -1491,58 +1535,62 @@ concept.onEntry(() => resetKeywords());
           <Alert v-if="conceptTasksError" :message="conceptTasksError" type="error" show-icon />
           <Button type="link" :loading="loadingConceptTasks" @click="loadConceptTasks">刷新概念任务</Button>
         </Form.Item>
-        <Form.Item v-else label="任务名称" html-for="concept-research-task-name" required>
+        <Form.Item v-else label="概念名称" html-for="concept-research-task-name" required>
           <Input
             id="concept-research-task-name"
             v-model:value="form.batch"
             :maxlength="100"
             placeholder="例如：GLP-1 companion 美国概念验证"
           />
-          <p class="hci-subtle">作为 AI 生成的研究主题，也用于概念监控看板和关键词列表分组。</p>
+          <p class="hci-subtle">用于概念库和关键词列表分组。</p>
         </Form.Item>
         <Form.Item label="方向描述（可选）" html-for="concept-direction">
           <Input.TextArea
             id="concept-direction"
             v-model:value="form.directionDescription"
-            :rows="4"
+            :rows="2"
             :maxlength="1000"
             placeholder="例如：只关注胶囊相关，面向运动营养人群"
           />
-          <p class="hci-subtle">留空时直接围绕任务名称生成；输出规范会自动附加。</p>
+          <p class="hci-subtle">可手动填词，也可按概念名称和方向生成建议。</p>
         </Form.Item>
-        <Form.Item label="输出规范（固定）">
-          <p class="hci-subtle">{{ CONCEPT_SEED_OUTPUT_SPEC }}</p>
-        </Form.Item>
-        </template>
-        <template v-else>
-        <p class="hci-subtle">{{ taskMode === 'existing' ? '归属已有概念任务' : '新建概念任务' }}：{{ taskName }}</p>
         <Alert v-if="suggestingSeeds" message="正在生成 AI 种子关键词建议…" type="info" show-icon style="margin-bottom: 16px" />
         <Alert v-if="seedNotice" :message="seedNotice" :type="seedNoticeType" show-icon style="margin-bottom: 16px">
           <template v-if="seedNeedsConfiguration" #description>
             <a :href="conceptSeedConfigUrl" target="_blank" rel="noopener">前往 AI 配置 · 概念种子词模型</a>，保存后返回此处点击“生成 AI 建议”。
           </template>
         </Alert>
-        <Form.Item label="种子关键词（AI建议，可编辑）" html-for="concept-seed-keywords" required>
+        <Form.Item label="种子关键词" html-for="concept-seed-keywords" required>
           <Input.TextArea
             id="concept-seed-keywords"
             v-model:value="form.seeds"
-            :rows="6"
+            :rows="3"
             :maxlength="4000"
             :disabled="suggestingSeeds || researchSubmitting"
-            aria-describedby="concept-seed-matching"
             @update:value="seedMatching.invalidate()"
-            @blur="matchSeedKeywords"
-            placeholder="AI 建议将填写在这里；也可以手动输入，每行一个"
+            placeholder="每行一个，可手动填写或生成 AI 建议"
           />
-          <div id="concept-seed-matching" aria-live="polite">
-            <p v-if="matchingSeeds" class="hci-subtle">正在与关键词库匹配…</p>
-            <p v-if="existingSeeds.length" class="hci-subtle">已过滤：{{ existingSeeds.join('、') }}。这些词已存在关键词库，可通过编辑概念任务关联关键词。</p>
-            <Alert v-if="seedMatchError" :message="seedMatchError" type="error" show-icon />
-          </div>
-          <Button type="link" :loading="suggestingSeeds" :disabled="checkingSource || researchSubmitting" @click="generateSeedSuggestions">
+
+          <Button type="link" :loading="suggestingSeeds" :disabled="!taskName.trim()" @click="generateSeedSuggestions">
             {{ form.seeds ? '重新生成 AI 建议' : '生成 AI 建议' }}
           </Button>
+          <a v-if="!seedNeedsConfiguration" :href="conceptSeedConfigUrl" target="_blank" rel="noopener">配置概念种子词模型</a>
+          <details class="hci-subtle"><summary>AI 输出规范</summary>{{ CONCEPT_SEED_OUTPUT_SPEC }}</details>
         </Form.Item>
+        </template>
+        <ConceptConfirmation v-else v-model:name="confirmationName" v-model:expand="expandConcept"
+          :terms="confirmationWords" :existing="taskMode === 'existing'" :allow-save="serverMode"
+          :disabled="researchSubmitting || matchingSeeds" @edit="editResearch">
+          <template #save>
+            <Form.Item label="目标市场" required>
+              <Select aria-label="保存到目标市场" v-model:value="saveMarket" :disabled="researchSubmitting" :options="markets.map(m => ({label:m.name,value:m.code}))" />
+            </Form.Item>
+            <p class="sel-hint">保存时复用同市场已有词，其余种子词经确认后写入共享词库。最多 32 个词，每个不超过 120 字。</p>
+          </template>
+          <template #expand>
+            <p v-if="matchingSeeds" class="hci-subtle">正在匹配关键词库…</p>
+            <Alert v-if="seedMatchError" :message="seedMatchError" type="error" show-icon />
+            <p v-if="existingSeeds.length" class="sel-hint">拓词会跳过已有词。{{taskMode === 'new' && serverMode ? '如需直接关联已有词，请选「仅保存概念」。' : '可在概念库编辑关联词。'}}</p>
         <Form.Item label="目标市场" required>
           <Checkbox.Group
             v-model:value="form.markets"
@@ -1608,34 +1656,30 @@ concept.onEntry(() => resetKeywords());
             ]"
           />
         </Form.Item>
-        <Alert
-          type="info"
-          show-icon
-          message="第一步只拓展关键词，不限制数量；抓到的词全部进入候选列表。Semrush月度趋势随指标保存；Google日/周及TK/INS/FB趋势请到「趋势采集 / 每日监测」完成。"
-          style="margin-bottom: 12px"
-        />
         <CollectionEstimate
-          v-if="open"
+          v-if="open && !matchingSeeds && confirmedSeeds.length > existingSeeds.length"
           :input="{
             ...form,
             limit: 0,
-            seeds: form.seeds.split(/[\n,，]/).filter(Boolean),
+            seeds: confirmedSeeds.filter(term => !knownSeeds.has(keywordIdentity(term))),
           }"
         />
-        </template>
-      </Form>
-      <Alert
-        v-if="researchError"
-        :message="researchError"
-        type="error"
-        show-icon
-      />
-      <p v-if="researchStep === 2" class="hci-subtle">
-        Google／Amazon 联想为公开接口，可能限流；Sorftime
-        使用你的账户额度。Semrush
-        勾选后自动补充Semrush搜索量、自然搜索KD与月度趋势，也可手动补齐，来源与日期会保留。Google日/周及社媒趋势使用独立采集入口。提交成功后由腾讯云后台执行，关闭浏览器后继续运行。
-      </p>
-      <Button v-if="researchStep === 2" type="link" :disabled="suggestingSeeds || matchingSeeds || researchSubmitting || checkingSource" @click="researchStep = 1">返回上一步</Button>
+
+          <p class="sel-hint">新词进入候选列表。Google 和社媒趋势可在「趋势采集 / 每日监测」中补齐。</p>
+          </template>
+        </ConceptConfirmation>
+        </Form>
+        <Alert v-if="researchError" :message="researchError" type="error" show-icon />
+      </div>
+      <template #footer>
+        <div class="sel-ui sel-dialog-foot">
+          <span>{{researchStep === 1 ? 'AI 建议可选' : expandConcept ? '提交至监控与任务' : '仅保存，不启动采集'}}</span>
+          <button type="button" class="sel-btn" :disabled="researchSubmitting || matchingSeeds" @click="researchStep === 1 ? open = false : editResearch()">{{researchStep === 1 ? '取消' : '上一步'}}</button>
+          <button type="button" class="sel-btn primary" :disabled="researchSubmitting || matchingSeeds || suggestingSeeds || checkingSource" @click="researchStep === 1 ? nextResearchStep() : createResearch()">
+            {{ researchSubmitting ? '正在提交…' : researchStep === 1 ? '下一步' : expandConcept ? '开始拓词与评级' : '保存并进入概念库' }}
+          </button>
+        </div>
+      </template>
     </Modal>
 
     <Modal
