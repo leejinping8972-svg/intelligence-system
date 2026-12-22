@@ -1,33 +1,38 @@
 {
-  "title": "概念库加载修复与全量新品筛选排序",
-  "sourceSha": "fa0160f14311ef61d2f8cc3e5b84df5d4e7042db",
+  "title": "快速验证和新建概念分步流程",
+  "sourceSha": "1269c2035b6e83cc3136be2f9e2e0c62821f1fc6",
   "featureShas": [
-    "fa0160f14311ef61d2f8cc3e5b84df5d4e7042db"
+    "1269c2035b6e83cc3136be2f9e2e0c62821f1fc6"
   ],
   "files": [
-    "apps/web-antd/src/views/intelligence/components/ConceptMonitorDashboard.vue",
-    "apps/web-antd/src/views/intelligence/products.vue",
-    "apps/web-antd/src/views/intelligence/selection/Discovery.vue",
-    "server/concept-monitor.test.mjs",
-    "server/product-collection-filter.test.mjs",
-    "server/selection-history.mjs"
+    "apps/web-antd/src/views/intelligence/research.vue",
+    "apps/web-antd/src/views/intelligence/selection/ConceptConfirmation.vue",
+    "apps/web-antd/src/views/intelligence/selection/ConceptSteps.vue",
+    "apps/web-antd/src/views/intelligence/selection/ValidationDialog.vue",
+    "apps/web-antd/src/views/intelligence/selection/useValidation.ts",
+    "server/selection-probe.test.mjs",
+    "server/selection-store.mjs"
   ],
-  "sourceOnlyFiles": [],
+  "sourceOnlyFiles": [
+    "docs/selection-discovery.md"
+  ],
   "sourceDigestNote": "Full frozen Git archive retains tracked public Vite environment configuration and source-only records; release sourceDigest excludes .env paths by create-release contract. No private environment or credentials are packaged from the developer workspace.",
   "changes": [
-    "索引更新时从原始关键词和明确关联恢复概念",
-    "完整新品池清除日期及历史筛选，支持平台、类型筛选与采集时间、上架时间、售价、销量排序"
+    "快速验证分步核对、选词、查看需求、确认创建，支持保留草稿和跳过查量",
+    "新建概念共用确认页，可仅保存或继续拓词与评级，保留来源商品和关键词关联"
   ],
   "verification": {
     "status": "skipped-by-user",
     "ci": "not-awaited",
     "note": "发布重复测试、类型检查、lint、回归、界面验收、验证构建和CI等待按用户策略跳过；正式前端及API镜像各生成一次",
     "development": {
-      "commit": "fa0160f14311ef61d2f8cc3e5b84df5d4e7042db",
-      "tests": "31 passed; 6 rechecked",
-      "typecheck": "passed",
-      "build": "passed",
-      "oxlint": "passed"
+      "commit": "1269c2035b6e83cc3136be2f9e2e0c62821f1fc6",
+      "server": "18/18 selection-probe + keyword-submit, PGlite",
+      "frontend": "40/40 selection, seed matching, seed suggestions, keyword research",
+      "typecheck": "vue-tsc passed",
+      "lint": "changed files Oxlint passed; git hooks skipped",
+      "build": "isolated server-mode development build passed",
+      "ui": "Edge desktop 1440/1280 + 390px mobile, simulated providers and isolated PGlite. Both modes, direct/manual/AI, cancel, recovery, save and expansion passed."
     }
   },
   "database": {
@@ -46,11 +51,12 @@
     "note": "Exact historical unknown identities are retained; new, missing or changed unknown identities block cutover"
   },
   "limitations": [
-    "ESLint旧规则注释调整后未复跑，正式业务数据未核对"
+    "外部服务及模型在隔离自测中模拟。未向正式环境提交验收任务。",
+    "快速验证后拓词为本市场一级联想。多市场、Semrush、Sorftime、二级拓词保留在关键词研究。"
   ],
   "paidCallsManuallyTriggeredForRelease": 0,
   "operator": "Codex",
-  "id": "20261219055540-91687e32",
-  "builtAt": "2026-12-19T05:55:40.264Z",
-  "sourceDigest": "91687e324645140fe954edcbc93047b8ecc85c03e12c69b7260d358b8358cb57"
+  "id": "20261222014538-06a580e7",
+  "builtAt": "2026-12-22T01:45:38.739Z",
+  "sourceDigest": "06a580e7edbd4014b9868aa2aff8c85c46f3d1efa2fc482aaa883cc9d52f7c25"
 }
